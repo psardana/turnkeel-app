@@ -12,6 +12,7 @@ import {
 import type { EventVia } from '@turnkeel/protocol';
 import type { Caller } from '../http/context.js';
 import type { AgentTokenVerifier } from '../http/principal.js';
+import { safeError } from '../log.js';
 
 /** Every agent token starts with this, so it is easy to recognise in a file or a log. */
 export const AGENT_TOKEN_START = 'tk_';

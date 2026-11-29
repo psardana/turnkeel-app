@@ -12,6 +12,7 @@ import type { AppEnv } from '../http/context.js';
 import { contextOf, type AppDeps } from '../http/deps.js';
 import { personCaller } from '../http/principal.js';
 import { parseQuery } from '../http/validate.js';
+import { safeError } from '../log.js';
 import { messages } from '../messages.js';
 import { openWorkspace, reposOf } from '../services/access.js';
 import { exportEvents, listEvents } from '../services/events.js';

@@ -26,6 +26,7 @@ import type { AppDeps } from './http/deps.js';
 import type { AgentTokenVerifier } from './http/principal.js';
 import { createJobRunner, defineJobs, type JobRunner } from './jobs/index.js';
 import { claimDataDir, databaseDir } from './local/data-dir.js';
+import { safeError, silentLogger, type Logger } from './log.js';
 import { createMailer, type Mailer } from './mail/mailer.js';
 import { createDeniedLimiter } from './services/denials.js';
 import { messages } from './messages.js';

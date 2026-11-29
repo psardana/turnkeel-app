@@ -2,6 +2,7 @@ import { can } from '@turnkeel/core';
 import type { CreateProjectRequest, Project, UpdateProjectRequest } from '@turnkeel/protocol';
 import { HttpError, notFound } from '../http/errors.js';
 import { messages } from '../messages.js';
+import { authorize, openProject, openWorkspace, openWorkspaceById, reposOf } from './access.js';
 import { afterValues, appendEvent, changesOf, stampOf, type ServiceContext } from './context.js';
 import { liveWorkspace } from './workspaces.js';
 
@@ -205,6 +206,16 @@ export async function archiveProject(
     await ctx.keyed?.save(tx, workspace.id, body);
     return body;
   });
+}
+
+/** Before the kept answer of `POST /workspaces/:ws/projects` is given again:
+ * `project.create` now. */
+export async function checkKeptCreateProject(
+  ctx: ServiceContext,
+  workspaceId: string,
+): Promise<void> {
+  const workspace = await openWorkspaceById(ctx, workspaceId);
+  await authorize(ctx, 'project.create', { workspaceId: workspace.id });
 }
 
 /** Before the kept answer of `POST .../projects/:p/archive` is given again:

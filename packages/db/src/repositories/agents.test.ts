@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { agentSchema, agentScopes, agentTokenSchema, type AgentScope } from '@turnkeel/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findAgentTokenByHash, findAgentTokenById } from '../directory.js';
 import { ConflictError } from '../errors.js';
@@ -191,5 +192,101 @@ describe.each(testEngines)('agents and their tokens on %s', (engine) => {
     expect(await repos.agentTokens.listActiveCreatedBy(randomUUID())).toEqual([]);
     expect((await repos.agents.listOwnedBy(acme.owner.id)).map((a) => a.id)).toContain(agent.id);
     expect(await repos.agents.listOwnedBy(randomUUID())).toEqual([]);
+  });
+
+  describe('what the database itself refuses', () => {
+    const insertToken = (input: {
+      workspaceId: string;
+      agentId: string;
+      scopes: string[];
+      spendCap?: { amount: number; currency: string };
+    }) =>
+      test.db.transaction((tx) =>
+        repositories(tx, workspaceScope(input.workspaceId)).agentTokens.create(
+          {
+            agentId: input.agentId,
+            name: 'CI',
+            prefix: 'tk_backstop',
+            hash: hash(`tk_${randomUUID()}`),
+            scopes: input.scopes as AgentScope[],
+            projectIds: [projectId],
+            workspaceWide: false,
+            expiresAt: null,
+            spendCap: input.spendCap ?? null,
+          },
+          { by: acme.by },
+        ),
+      );
+
+    it('a token whose agent is in another workspace', async () => {
+      const other = await createTestWorkspace(test.db);
+      const stranger = await reposOf(other.workspace.id).agents.create(
+        { name: 'elsewhere', kind: 'other', ownerUserId: other.owner.id },
+        { by: other.by },
+      );
+      await expect(
+        insertToken({
+          workspaceId: acme.workspace.id,
+          agentId: stranger.id,
+          scopes: ['cards:read'],
+        }),
+      ).rejects.toThrow();
+      // The same agent in its own workspace is fine.
+      const own = await newAgent('at-home');
+      await expect(
+        insertToken({ workspaceId: acme.workspace.id, agentId: own.id, scopes: ['cards:read'] }),
+      ).resolves.toMatchObject({ agentId: own.id });
+    });
+
+    it('a token with a scope that is not on the scope list', async () => {
+      const agent = await newAgent('scoped');
+      for (const scopes of [['assets:approve'], ['cards:read', 'admin']]) {
+        await expect(
+          insertToken({ workspaceId: acme.workspace.id, agentId: agent.id, scopes }),
+        ).rejects.toThrow();
+      }
+      // Every scope of the protocol is on the list the database holds.
+      await expect(
+        insertToken({
+          workspaceId: acme.workspace.id,
+          agentId: agent.id,
+          scopes: [...agentScopes],
+          spendCap: { amount: 100, currency: 'EUR' },
+        }),
+      ).resolves.toMatchObject({ scopes: [...agentScopes], spendCap: 100 });
+    });
+
+    it('spend:commit only with a monthly cap, and a cap only above zero with a currency', async () => {
+      const agent = await newAgent('spender');
+      await expect(
+        insertToken({
+          workspaceId: acme.workspace.id,
+          agentId: agent.id,
+          scopes: ['spend:commit'],
+        }),
+      ).rejects.toThrow();
+      for (const spendCap of [
+        { amount: 0, currency: 'EUR' },
+        { amount: -5, currency: 'EUR' },
+        { amount: 10, currency: 'eur' },
+      ]) {
+        await expect(
+          insertToken({
+            workspaceId: acme.workspace.id,
+            agentId: agent.id,
+            scopes: ['spend:commit'],
+            spendCap,
+          }),
+        ).rejects.toThrow();
+      }
+      await expect(
+        insertToken({
+          workspaceId: acme.workspace.id,
+          agentId: agent.id,
+          scopes: ['spend:commit'],
+          spendCap: { amount: 250, currency: 'EUR' },
+        }),
+      ).resolves.toMatchObject({ spendCap: 250, spendCapCurrency: 'EUR' });
+    });
   });
 });

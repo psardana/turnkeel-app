@@ -10,6 +10,7 @@ import {
 import { DEFAULT_HOST, DEFAULT_PORT } from './defaults.js';
 import { consoleLogger, type Logger } from './log.js';
 import { messages } from './messages.js';
+import { createRuntime, type Runtime, type RuntimeOptions } from './runtime.js';
 
 /** The port is taken, or the address cannot be listened on. */
 export class ListenError extends Error {

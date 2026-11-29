@@ -38,6 +38,44 @@ export function focusViewHeading(): void {
 
 /** How long after a move to another view a heading that appears late still takes focus. */
 const HEADING_FOCUS_WINDOW_MS = 10_000;
+let headingFocusWantedAt: number | null = null;
+let listening = false;
+
+function forgetHeadingFocus(): void {
+  headingFocusWantedAt = null;
+}
+
+/**
+ * Called when the person moves to another view. The view's `h1` gets the focus now if
+ * it is there, and otherwise when its `PageHeader` appears, which for a view that loads
+ * its data first comes later. Once the person presses a key or
+ * the pointer, or after ten seconds, a heading that appears no longer takes the focus.
+ */
+export function wantViewHeadingFocus(): void {
+  headingFocusWantedAt = Date.now();
+  if (!listening && typeof window !== 'undefined') {
+    listening = true;
+    window.addEventListener('keydown', forgetHeadingFocus, true);
+    window.addEventListener('pointerdown', forgetHeadingFocus, true);
+  }
+  requestAnimationFrame(() => {
+    // A view's own heading has tabindex="-1"; a loading or not-found page's does not.
+    takeViewHeadingFocus(document.querySelector<HTMLElement>('main h1[tabindex="-1"]'));
+  });
+}
+
+/**
+ * For a view's heading as it appears: takes the focus when a move to another view asked
+ * for it and nothing has taken it since. Returns whether it did.
+ */
+export function takeViewHeadingFocus(heading: HTMLElement | null): boolean {
+  if (heading === null || headingFocusWantedAt === null) return false;
+  const wanted = headingFocusWantedAt;
+  headingFocusWantedAt = null;
+  if (Date.now() - wanted > HEADING_FOCUS_WINDOW_MS) return false;
+  heading.focus({ preventScroll: true });
+  return true;
+}
 
 /**
  * For a menu or a sheet whose entries can lead to another view. Radix gives the focus

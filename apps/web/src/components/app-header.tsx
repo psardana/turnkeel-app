@@ -27,6 +27,7 @@ import {
 } from '@/features/session/session';
 import { authClient } from '@/lib/auth-client';
 import { usePhone } from '@/lib/media';
+import { useNavigatingMenuFocus, wantViewHeadingFocus } from '@/lib/return-focus';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
 

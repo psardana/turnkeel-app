@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PrincipalRef } from '@turnkeel/protocol';
+import { and, eq, isNull, lte } from 'drizzle-orm';
 import type { Executor } from './database.js';
 import { idempotencyRecords } from './schema/index.js';
 

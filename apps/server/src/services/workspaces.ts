@@ -23,6 +23,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { assertAllowed, HttpError, notFound } from '../http/errors.js';
 import { messages } from '../messages.js';
+import { authorize, openWorkspace, openWorkspaceById, reposOf } from './access.js';
 import {
   afterValues,
   appendEvent,

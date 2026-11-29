@@ -32,6 +32,34 @@ export function memoryLogger(): Logger & { lines: string[] } {
   };
 }
 
+/** The SQLSTATE or other code an error carries, on itself or on its cause. */
+function codeOf(error: unknown, depth = 0): string | null {
+  if (typeof error !== 'object' || error === null || depth > 5) return null;
+  const { code, cause } = error as { code?: unknown; cause?: unknown };
+  if (typeof code === 'string' || typeof code === 'number') return String(code);
+  return codeOf(cause, depth + 1);
+}
+
+/**
+ * True for an error of a database query, or one caused by it. Drizzle's error puts the
+ * query and its parameters in its message, and a driver's message can quote a value
+ * (Postgres: `invalid input syntax for type uuid: "…"`). A parameter can be a token's
+ * hash, an email address or any text a person typed.
+ */
+function isQueryError(error: unknown, depth = 0): boolean {
+  if (typeof error !== 'object' || error === null || depth > 5) return false;
+  const fields = error as {
+    params?: unknown;
+    query?: unknown;
+    severity?: unknown;
+    cause?: unknown;
+  };
+  if ('params' in fields && 'query' in fields) return true;
+  if (typeof fields.severity === 'string' && codeOf(error) !== null) return true;
+  if (error instanceof Error && /^Failed query:|\nparams:/.test(error.message)) return true;
+  return isQueryError(fields.cause, depth + 1);
+}
+
 /**
  * What may be logged of an error. An error of a database query is logged by its name
  * and code only, with a fixed sentence and no stack, so that no parameter of the query
