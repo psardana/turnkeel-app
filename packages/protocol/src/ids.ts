@@ -56,4 +56,7 @@ export const localeSchema = z
   .string()
   .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/, 'Use a language tag such as en or pt-BR.');
 
+/** The first and the last date a request may name: Postgres has no year 0, and a day after 9999 has no ISO form. */
+export const DATE_MIN = '1900-01-01';
+
 export type DateOnly = z.infer<typeof dateSchema>;
