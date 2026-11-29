@@ -197,6 +197,15 @@ export interface CardUpdateResource extends WorkspaceResource {
   readonly party?: boolean;
 }
 
+/**
+ * `milestone.write` and `planning.remove` on a milestone. `launch` is true when the write
+ * changes the date of the project's launch milestone, or removes it: that needs
+ * `project.update` as well.
+ */
+export interface MilestoneResource extends ProjectResource {
+  readonly launch?: boolean;
+}
+
 interface SpecialResources {
   'workspace.create': ServerResource;
   'workspace.read': { readonly workspaceId: string };
