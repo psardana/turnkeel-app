@@ -21,9 +21,43 @@ export {
   type MembershipAction,
   type TableAction,
 } from './actions.js';
+export {
+  boardLayout,
+  type BoardEntry,
+  type BoardGroupLayout,
+  type BoardRowLayout,
+} from './board.js';
+export { checkBlockedBy, type BlockedByProblem, type BlockingEdge } from './blocked.js';
 export { can, canReach, type Place } from './can.js';
 export { type Allowed, type Decision, type Denied } from './decision.js';
 export { guards, type Guard } from './guards.js';
+export {
+  canReadTurn,
+  othersGroups,
+  pageOfLines,
+  sameGroup,
+  turnCounts,
+  turnLines,
+  type AssetLineItem,
+  type BuildLineItem,
+  type CardForLine,
+  type GateLineItem,
+  type LineItem,
+  type ListingLineItem,
+  type PostLineItem,
+  type DecisionLineItem,
+  type EpicLineItem,
+  type RenewalLineItem,
+  type ReleaseLineItem,
+  type ReceiptLineItem,
+  type RoutineLineItem,
+  type SpendLineItem,
+  type InboxLineItem,
+  type SessionLineItem,
+  type NewestStatus,
+  type TurnLines,
+  type TurnLinesInput,
+} from './lines.js';
 export {
   actionsOfScopes,
   anyReadScopeActions,
@@ -58,6 +92,20 @@ export {
   type SystemPrincipal,
 } from './principal.js';
 export { sameRef } from './ref.js';
+export {
+  MAX_BLOCKER_CHAIN,
+  cardLookup,
+  cardTurn,
+  compareByRank,
+  firstOpenBlocker,
+  isOpenCard,
+  serverDay,
+  turn,
+  type CardForTurn,
+  type CardLookup,
+  type TurnContext,
+  type TurnItem,
+} from './turn.js';
 export type {
   AnyResource,
   BuildResource,

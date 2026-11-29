@@ -1,4 +1,5 @@
 import { eventAreaOf, type EventType, type Ref } from '@turnkeel/protocol';
+import { roleTable } from './role-table.js';
 import { can, canReach } from './can.js';
 import { allow, hide, notBuilt, type Decision } from './decision.js';
 import { messages } from './messages.js';
@@ -211,6 +212,26 @@ function agentReadsWorkspaceEvent(principal: AgentPrincipal, event: EventToRead)
   if (event.type === 'workspace.deleted') return allow;
   if (event.projectId !== null || event.type.startsWith('project.')) return hide();
   return principal.workspaceWide ? allow : hide('R11');
+}
+
+/**
+ * Who hears that a party was renamed. A party belongs to the workspace, and its name is
+ * read under `people.read`. A person with a workspace role reads it there. A
+ * person who holds only project roles reads the parties named on the cards of those
+ * projects, so the rename reaches them when a project role of theirs reads names; never
+ * a Tester. An agent reads an object with no project only with `workspaceWide`.
+ */
+function partyEventReach(principal: Principal, workspaceId: string): Decision {
+  if (principal.kind !== 'user') {
+    return can(principal, 'people.read', { workspaceId, projectId: null });
+  }
+  const membership = membershipIn(principal, workspaceId);
+  if (!membership) return hide();
+  if (membership.role !== null) return can(principal, 'people.read', { workspaceId });
+  const readers = roleTable['people.read'].roles;
+  return Object.values(membership.projectRoles).some((role) => readers.includes(role))
+    ? allow
+    : hide();
 }
 
 /**
