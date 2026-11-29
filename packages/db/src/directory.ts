@@ -303,6 +303,65 @@ export async function tokensFollowingPresets(
 }
 
 /**
+ * Where the card with this id is: its workspace and its project, or null when no card
+ * of a workspace that is not deleted has the id. A route that names a card by id
+ * (`/cards/:id`) asks this first, and then whether the caller reaches that place.
+ */
+export async function findCardPlace(
+  executor: Executor,
+  id: string,
+): Promise<{ workspaceId: string; projectId: string } | null> {
+  const rows = await executor
+    .select({ workspaceId: cards.workspaceId, projectId: cards.projectId })
+    .from(cards)
+    .innerJoin(workspaces, eq(workspaces.id, cards.workspaceId))
+    .where(and(eq(cards.id, id), isNull(workspaces.deletedAt)));
+  return rows[0] ?? null;
+}
+
+/** The kinds of item a route names by id alone, as `findItemPlace` looks them up. */
+export type ItemKind =
+  | 'build'
+  | 'feature'
+  | 'step'
+  | 'gate'
+  | 'listing'
+  | 'connector_install'
+  | 'asset'
+  | 'asset_group'
+  | 'decision'
+  | 'session'
+  | 'file'
+  | 'milestone'
+  | 'label'
+  | 'epic'
+  | 'saved_view'
+  | 'recurrence_rule'
+  | 'time_entry'
+  | 'checklist_item'
+  | 'post'
+  | 'release'
+  | 'inbox_item'
+  | 'price_plan'
+  | 'cost_line'
+  | 'scenario'
+  | 'doc'
+  | 'link_group'
+  | 'link'
+  | 'routine'
+  | 'routine_run';
+
+/** The workspace of the party with this id, or null, as `findCardPlace` does for a card. */
+export async function findPartyWorkspace(executor: Executor, id: string): Promise<string | null> {
+  const rows = await executor
+    .select({ workspaceId: parties.workspaceId })
+    .from(parties)
+    .innerJoin(workspaces, eq(workspaces.id, parties.workspaceId))
+    .where(and(eq(parties.id, id), isNull(workspaces.deletedAt)));
+  return rows[0]?.workspaceId ?? null;
+}
+
+/**
  * True when an invitation to this address can still be accepted somewhere on the
  * server. A sign-in for an address without an account is let through only then.
  */
