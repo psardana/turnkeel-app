@@ -1,0 +1,2 @@
+DROP INDEX "idempotency_records_principal_scope_key_key";--> statement-breakpoint
+ALTER TABLE "idempotency_records" ADD CONSTRAINT "idempotency_records_principal_token_scope_key_key" UNIQUE NULLS NOT DISTINCT("principal_kind","principal_id","token_id","scope","key");
