@@ -1,0 +1,5 @@
+-- Generated, then put in order by hand: the unique index on agents (workspace_id, id)
+-- must exist before the foreign key that names those columns.
+CREATE UNIQUE INDEX "agents_workspace_id_id_key" ON "agents" USING btree ("workspace_id","id");--> statement-breakpoint
+ALTER TABLE "agent_tokens" ADD CONSTRAINT "agent_tokens_workspace_agent_fk" FOREIGN KEY ("workspace_id","agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_tokens" ADD CONSTRAINT "agent_tokens_scopes_known_check" CHECK ("agent_tokens"."scopes" <@ array['cards:read', 'cards:write', 'testing:read', 'testing:post', 'testing:reply', 'assets:read', 'assets:propose', 'posts:read', 'posts:write', 'gates:read', 'gates:check', 'gates:sync', 'decisions:read', 'decisions:propose', 'releases:read', 'releases:write', 'inbox:read', 'inbox:write', 'signals:write', 'money:read', 'docs:read', 'docs:sync', 'links:write', 'sessions:write']::text[]);

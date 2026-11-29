@@ -29,6 +29,13 @@
       "when": 1794418971755,
       "tag": "0003_idempotency_by_token",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794419129871,
+      "tag": "0004_agent_token_backstops",
+      "breakpoints": true
     }
   ]
 }
