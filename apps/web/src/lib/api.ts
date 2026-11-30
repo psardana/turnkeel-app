@@ -1,4 +1,5 @@
 import { errorBodySchema, type ErrorCode } from '@turnkeel/protocol';
+import { z } from 'zod';
 import { messages } from '@/messages';
 
 /** Every REST route of the server starts with this. */

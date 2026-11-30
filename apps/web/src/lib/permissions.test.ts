@@ -356,6 +356,93 @@ describe('Launch', () => {
   });
 });
 
+describe('cards', () => {
+  it('an Owner, Admin or Member writes cards; a Reviewer only adds status lines; a Viewer reads', () => {
+    for (const role of ['owner', 'admin', 'member'] as const) {
+      expect(cardAbilities(meWith(role), WORKSPACE, PROJECT)).toEqual({
+        read: true,
+        create: true,
+        update: true,
+        move: true,
+        archive: true,
+        addStatus: true,
+        readPeople: true,
+        readEvents: true,
+        catchUp: true,
+      });
+    }
+    // R61, R6: a Reviewer adds status lines but starts no assistant call.
+    expect(cardAbilities(meWith('reviewer'), WORKSPACE, PROJECT)).toMatchObject({
+      read: true,
+      create: false,
+      move: false,
+      addStatus: true,
+      catchUp: false,
+    });
+    expect(cardAbilities(meWith('viewer'), WORKSPACE, PROJECT)).toMatchObject({
+      read: true,
+      update: false,
+      move: false,
+      addStatus: false,
+      catchUp: false,
+    });
+    expect(cardAbilities(meWith(null, { [PROJECT]: 'tester' }), WORKSPACE, PROJECT).catchUp).toBe(
+      false,
+    );
+  });
+
+  it('a Tester reads no card, and the switcher opens their project on Testing', () => {
+    const me = meWith(null, { [PROJECT]: 'tester' });
+    expect(cardAbilities(me, WORKSPACE, PROJECT).read).toBe(false);
+    expect(canOpenProject(me, WORKSPACE, PROJECT)).toBe(true);
+    expect(canOpenProject(me, WORKSPACE, OTHER_PROJECT)).toBe(false);
+    expect(canOpenProject(meWith(null, { [PROJECT]: 'viewer' }), WORKSPACE, PROJECT)).toBe(true);
+  });
+});
+
+describe('Testing', () => {
+  it('a Member writes notes, ticks, replies, adds scenarios, changes testers, archives and may summarise; a Tester only notes and ticks; a Viewer reads', () => {
+    expect(testingAbilities(meWith('member'), WORKSPACE, PROJECT)).toEqual({
+      read: true,
+      readNotes: true,
+      note: true,
+      mark: true,
+      reply: true,
+      testers: true,
+      post: true,
+      createCards: true,
+      archive: true,
+      readFeedback: true,
+      readPeople: true,
+      summarise: true,
+    });
+    expect(testingAbilities(meWith(null, { [PROJECT]: 'tester' }), WORKSPACE, PROJECT)).toEqual({
+      read: true,
+      readNotes: false,
+      note: true,
+      mark: true,
+      reply: false,
+      testers: false,
+      post: false,
+      createCards: false,
+      archive: false,
+      readFeedback: false,
+      readPeople: false,
+      summarise: false,
+    });
+    expect(testingAbilities(meWith('viewer'), WORKSPACE, PROJECT)).toMatchObject({
+      read: true,
+      readNotes: true,
+      note: false,
+      mark: false,
+      post: false,
+      summarise: false,
+    });
+    // A Reviewer may not start a call.
+    expect(testingAbilities(meWith('reviewer'), WORKSPACE, PROJECT).summarise).toBe(false);
+  });
+});
+
 describe('projects', () => {
   it('only an Owner or Admin changes or archives a project', () => {
     for (const role of ['owner', 'admin'] as const) {

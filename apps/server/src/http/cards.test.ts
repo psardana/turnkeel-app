@@ -1186,6 +1186,163 @@ describe.each(testEngines)('cards, status lines and parties on %s', (engine) => 
     });
   });
 
+  describe('ranks', () => {
+    let ranks = '';
+    beforeAll(async () => {
+      const made = await t.post(
+        '/api/v1/workspaces/acme/projects',
+        { name: 'Ranks', key: 'RNK', slug: 'ranks' },
+        w.owner,
+      );
+      expect(made.status).toBe(201);
+      ranks = 'ranks';
+    });
+
+    const order = async (ids: string[]) => {
+      const views = await Promise.all(
+        ids.map(async (id) => bodyOf<CardView>(await t.get(`/api/v1/cards/${id}`, w.member))),
+      );
+      return views
+        .sort((a, b) =>
+          a.card.rank < b.card.rank
+            ? -1
+            : a.card.rank > b.card.rank
+              ? 1
+              : a.card.number - b.card.number,
+        )
+        .map((view) => view.card.id);
+    };
+
+    it('500 moves to the same place keep every rank at most 64 characters, and the order intact', async () => {
+      const first = await newCard({ title: 'first' }, w.member, ranks);
+      const x = await newCard({ title: 'x' }, w.member, ranks);
+      const y = await newCard({ title: 'y' }, w.member, ranks);
+      const last = await newCard({ title: 'last' }, w.member, ranks);
+      let longest = 0;
+      for (let index = 0; index < 500; index += 1) {
+        // Each move goes right after the first card, so the room there halves every time.
+        const mover = index % 2 === 0 ? y : x;
+        const response = await move(mover.card.id, { after: first.card.id });
+        expect(response.status).toBe(200);
+        const view = await bodyOf<CardView>(response);
+        longest = Math.max(longest, view.card.rank.length);
+        expect(view.card.rank.length, `move ${index}`).toBeLessThanOrEqual(64);
+        const expected =
+          mover === y
+            ? [first.card.id, y.card.id, x.card.id, last.card.id]
+            : [first.card.id, x.card.id, y.card.id, last.card.id];
+        if (index % 50 === 0 || index === 499) {
+          expect(await order([first.card.id, x.card.id, y.card.id, last.card.id])).toEqual(
+            expected,
+          );
+        }
+      }
+      expect(longest).toBeGreaterThan(40);
+    }, 300_000);
+
+    it('two drops between the same neighbours land in two places, and a third between them lands there', async () => {
+      const a = await newCard({ title: 'a' }, w.member, ranks);
+      const b = await newCard({ title: 'b' }, w.member, ranks);
+      const p = await newCard({ title: 'p' }, w.member, ranks);
+      const q = await newCard({ title: 'q' }, w.member, ranks);
+      const r = await newCard({ title: 'r' }, w.member, ranks);
+      const between = { after: a.card.id, before: b.card.id };
+      const answers = await Promise.all([move(p.card.id, between), move(q.card.id, between)]);
+      const [one, two] = await Promise.all(answers.map((answer) => bodyOf<CardView>(answer)));
+      expect(one!.card.rank).not.toBe(two!.card.rank);
+      const placed = await order([a.card.id, b.card.id, p.card.id, q.card.id]);
+      expect(placed[0]).toBe(a.card.id);
+      expect(placed[3]).toBe(b.card.id);
+      const [low, high] = placed.slice(1, 3) as [string, string];
+      const third = await move(r.card.id, { after: low, before: high });
+      expect(third.status).toBe(200);
+      expect(await order([a.card.id, b.card.id, p.card.id, q.card.id, r.card.id])).toEqual([
+        a.card.id,
+        low,
+        r.card.id,
+        high,
+        b.card.id,
+      ]);
+    });
+
+    it('two neighbours that share a rank are spread apart, and the card lands between them', async () => {
+      const a = await newCard({ title: 'a' }, w.member, ranks);
+      const b = await newCard({ title: 'b' }, w.member, ranks);
+      const c = await newCard({ title: 'c' }, w.member, ranks);
+      const z = await newCard({ title: 'z' }, w.member, ranks);
+      // Two cards of one rank, as two drops made by an older version could leave them.
+      await reposOf(t.test.db, w.app.workspaceId).cards.setRanks([
+        { id: b.card.id, rank: a.card.rank },
+      ]);
+      const response = await move(z.card.id, { after: a.card.id, before: b.card.id });
+      expect(response.status).toBe(200);
+      expect(await order([a.card.id, b.card.id, c.card.id, z.card.id])).toEqual([
+        a.card.id,
+        z.card.id,
+        b.card.id,
+        c.card.id,
+      ]);
+      const after = await order([a.card.id, b.card.id]);
+      const views = await Promise.all(
+        after.map(async (id) => bodyOf<CardView>(await t.get(`/api/v1/cards/${id}`, w.member))),
+      );
+      expect(views[0]!.card.rank).not.toBe(views[1]!.card.rank);
+      // Spreading the order changes no other field.
+      expect(views.find((view) => view.card.id === b.card.id)!.card.updatedAt).toBe(
+        b.card.updatedAt,
+      );
+    });
+  });
+
+  describe('at the same moment (on Postgres they really run at once)', () => {
+    it('cards made at once get numbers and ranks of their own, in the same order', async () => {
+      const views = await Promise.all(
+        Array.from({ length: 5 }, (_, index) => newCard({ title: `At once ${index}` })),
+      );
+      const byNumber = [...views].sort((a, b) => a.card.number - b.card.number);
+      expect(new Set(views.map((view) => view.card.number)).size).toBe(5);
+      const ranks = byNumber.map((view) => view.card.rank);
+      expect([...ranks].sort()).toEqual(ranks);
+      expect(new Set(ranks).size).toBe(5);
+    });
+
+    it('two cards put after the same card at once both land after it, in two places', async () => {
+      const anchor = await newCard({ title: 'Anchor' });
+      const next = await newCard({ title: 'Next' });
+      const [x, y] = await Promise.all([
+        newCard({ title: 'x' }).then((view) => move(view.card.id, { after: anchor.card.id })),
+        newCard({ title: 'y' }).then((view) => move(view.card.id, { after: anchor.card.id })),
+      ]);
+      const ranks = [(await bodyOf<CardView>(x)).card.rank, (await bodyOf<CardView>(y)).card.rank];
+      expect(ranks[0]).not.toBe(ranks[1]);
+      for (const rank of ranks) {
+        expect(rank > anchor.card.rank && rank < next.card.rank).toBe(true);
+      }
+    });
+
+    it('two blockers that would make a cycle together, sent at once: one is refused', async () => {
+      const a = await newCard({ title: 'A' });
+      const b = await newCard({ title: 'B' });
+      const answers = await Promise.all([
+        move(a.card.id, { addBlockedBy: [b.card.id] }),
+        move(b.card.id, { addBlockedBy: [a.card.id] }),
+      ]);
+      expect(answers.map((answer) => answer.status).sort()).toEqual([200, 422]);
+    });
+
+    it('the same status line sent twice at once with one key is added once', async () => {
+      const card = await newCard();
+      const send = () =>
+        t.post(`/api/v1/cards/${card.card.id}/status`, { text: 'Twice?' }, w.member, {
+          'Idempotency-Key': `at-once-${card.card.id}`,
+        });
+      const answers = await Promise.all([send(), send()]);
+      expect(answers.map((answer) => answer.status)).toEqual([201, 201]);
+      const view = await bodyOf<CardView>(await t.get(`/api/v1/cards/${card.card.id}`, w.member));
+      expect(view.statusLines).toHaveLength(1);
+    });
+  });
+
   it('the parties reach an agent wrapped, with the notice', async () => {
     const response = await bearer(reader, 'GET', '/api/v1/workspaces/acme/parties');
     expect(response.status).toBe(200);
