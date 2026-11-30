@@ -43,6 +43,13 @@
       "when": 1794424225528,
       "tag": "0005_cards_and_status_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794424238324,
+      "tag": "0006_status_lines_append_only",
+      "breakpoints": true
     }
   ]
 }
