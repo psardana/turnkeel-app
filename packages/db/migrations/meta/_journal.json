@@ -36,6 +36,13 @@
       "when": 1794419129871,
       "tag": "0004_agent_token_backstops",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794424225528,
+      "tag": "0005_cards_and_status_lines",
+      "breakpoints": true
     }
   ]
 }
