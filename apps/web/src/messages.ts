@@ -199,6 +199,80 @@ const gateStateNames: Record<GateState, string> = {
   na: 'Not applicable',
 };
 
+const columnNames: Record<CardColumn, string> = {
+  todo: 'To do',
+  doing: 'In progress',
+  done: 'Done',
+};
+
+const priorityNames: Record<CardPriority, string> = { high: 'High', normal: 'Normal', low: 'Low' };
+
+/** The kind labels of Your turn, in the order Your turn lists them. */
+const lineKindNames: Record<TurnKind, string> = {
+  card: 'Card',
+  session: 'Session',
+  steps: 'Steps',
+  asset: 'Asset',
+  post: 'Post',
+  gate: 'Gate',
+  listing: 'Listing',
+  decision: 'Decision',
+  inbox: 'Inbox',
+  spend: 'Spend',
+  renewal: 'Renewal',
+  receipt: 'Receipt',
+  routine: 'Routine',
+  release: 'Release',
+  epic: 'Epic',
+};
+
+/** Where Open in takes a line, by the line's `tab`. */
+const tabNames: Record<string, string> = {
+  board: 'Board',
+  agents: 'Agent sessions',
+  launch: 'Launch',
+  listing: 'Store listings',
+  testing: 'Testing',
+  review: 'Marketing',
+  decisions: 'Decisions',
+  releases: 'Releases',
+  inbox: 'Inbox',
+  money: 'Money',
+  routines: 'Routines',
+  epics: 'Epics',
+};
+
+const groupNames: Record<BoardGroupName, string> = {
+  your_turn: 'Your turn',
+  team: 'Team',
+  agents: 'Agents',
+  waiting: 'Waiting on someone else',
+  unassigned: 'Unassigned',
+};
+
+/** What a capability lets someone do, for "Anyone who may …". */
+const capabilityWords: Record<string, string> = {
+  'asset.decide': 'decide assets',
+  'post.approve': 'approve posts',
+  'post.send': 'post by hand or send posts',
+  'decision.decide': 'accept or reject decisions',
+  'inbox.triage': 'sort the inbox',
+  'gate.confirm_change': 'confirm a gate change',
+  'listing.mark': 'tick store listing rows',
+  'money.write': 'keep renewals and confirm receipts',
+  'epic.accept': 'accept or drop epics',
+};
+
+const decisionStatusNames: Record<DecisionStatus, string> = {
+  proposed: 'Proposed',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
+  parked: 'Parked',
+  done: 'Done',
+};
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
 const fields = (names: readonly string[]) =>
   listOf([...new Set(names.map((name) => fieldNames[name] ?? name))]) || 'settings';
 
@@ -1273,6 +1347,321 @@ export const messages = {
         .join(' · '),
     attempts: (count: number) =>
       `The agent asked ${count} times this month over the cap. This is the latest.`,
+  },
+  turn: {
+    demoTokenTitle: "Copy the demo agent's token now",
+    demoToken: (agent: string, project: string) =>
+      `This is the token of the agent ${agent}, for the project ${project}, with every scope an agent can hold except those that act on your word. It is shown this once and kept nowhere: Turnkeel stores only its hash. Put it in TURNKEEL_TOKEN where an agent or the turnkeel command runs.`,
+    demoTokenField: (agent: string) => `Token of ${agent}`,
+    demoTokenAgain: 'To make another token, open Agents and tokens in the workspace menu.',
+    title: 'Your turn',
+    what: 'Your turn',
+    count: (count: number) => (count === 1 ? '1 line waits on you' : `${count} lines wait on you`),
+    countFiltered: (shown: number, all: number) => `${shown} of ${all} lines`,
+    kind: (kind: TurnKind) => lineKindNames[kind],
+    /** In the filter of kinds, where "Steps" alone could be anything (COPY-PASS A10). */
+    kindInFilter: (kind: TurnKind) => (kind === 'steps' ? 'Test steps' : lineKindNames[kind]),
+    allKinds: 'All kinds',
+    kindsChosen: (kinds: readonly TurnKind[]) =>
+      listOf(kinds.map((kind) => (kind === 'steps' ? 'Test steps' : lineKindNames[kind]))),
+    filterLabel: (now: string) => `Filter by kind, now ${now}`,
+    from: 'From',
+    fromHidden: 'from',
+    /** Before the agent that added an inbox item. */
+    addedBy: 'Added by',
+    showMore: 'Show more',
+    others: 'Waiting on others',
+    othersWhat: 'Waiting on others',
+    othersSummary: (rows: number, holders: number) =>
+      `${plural(rows, 'line', 'lines')}, waiting on ${holders}`,
+    groupCount: (count: number) => String(count),
+    groupLabel: (holder: string, count: number) => `${holder}, ${plural(count, 'line', 'lines')}`,
+    behindYou: 'Blocked until you act',
+    noStatusLine: 'No status line yet',
+    emptyTitle: 'Nothing needs you right now.',
+    emptyBody:
+      'A line shows here when a card, a step to test, an asset, a gate or another item becomes yours to act on.',
+    startBody:
+      'Nothing here yet. Add a card on the Board, or give an agent a token in Settings, Agents and tokens.',
+    openBoard: 'Open the Board',
+    chooseLine: 'Choose a line to open it here.',
+    nothingAtAddress: 'There is nothing at this address.',
+    place: (index: number, total: number) => `${index} of ${total} in your turn`,
+    waitingOn: 'Waiting on',
+    openIn: (tab: string) => `Open in ${tabNames[tab] ?? tab}`,
+    previous: 'Previous line',
+    next: 'Next line',
+    close: 'Close',
+    back: 'Your turn',
+    nowWith: 'Now with',
+    nobodyNow: "Nobody's turn now.",
+    openItem: 'Open item',
+    moved: (kind: string, title: string, place: string) => `${kind}, ${title}. ${place}`,
+    column: (column: CardColumn) => columnNames[column],
+    // --- Steps lines ---
+    stepsToTest: (count: number, title: string) =>
+      `${count} ${count === 1 ? 'step' : 'steps'} to test in build ${title}`,
+    feedbackToRead: (count: number, title: string) =>
+      `Feedback to read on ${count} ${count === 1 ? 'step' : 'steps'} in build ${title}`,
+    stepsContext: (done: number, of: number, fresh: number) =>
+      [`${done} of ${of} done`, fresh > 0 ? `${fresh} new for you` : null]
+        .filter(Boolean)
+        .join(' · '),
+    // --- Gate and Listing lines ---
+    listingLeft: (title: string, left: number) => `${title}: ${left} left`,
+  },
+
+  board: {
+    title: 'Board',
+    what: 'The Board',
+    group: (group: BoardGroupName) => groupNames[group],
+    groupCount: (group: BoardGroupName, count: number) => `${groupNames[group]} ${count}`,
+    whoseTurn: 'Whose turn',
+    column: (column: CardColumn) => columnNames[column],
+    columnCount: (column: CardColumn, count: number) => `${columnNames[column]}, ${count}`,
+    cards: (count: number) => plural(count, 'card', 'cards'),
+    nothingForYou: 'Nothing needs you right now.',
+    everyone: 'Everyone',
+    person: 'Person',
+    agent: 'Agent',
+    personNow: (name: string) => `Person: ${name}`,
+    agentNow: (name: string) => `Agent: ${name}`,
+    noPeople: 'Nobody else is in this project.',
+    noAgents: 'No agent has a token for this project.',
+    search: 'Search',
+    newCard: 'New card',
+    showOlder: (count: number) => `Show older, ${count} more`,
+    /** The count in the head of Done: every done card, and how many are shown when fewer. */
+    doneCount: (total: number, shown: number) =>
+      shown < total ? `${total}, ${shown} shown` : `${total}`,
+    pickProjectTitle: 'Pick a project',
+    pickProjectBody: 'The Board shows one project at a time.',
+    noProjectsTitle: 'No projects yet',
+    noProjectsBody: 'The Board shows the cards of a project. Create a project first.',
+    newProject: 'New project',
+    emptyTitle: 'No cards yet',
+    emptyBody: 'A card is one piece of work. Add the first one with New card.',
+    emptyFilteredTitle: 'No card matches these filters',
+    emptyFilteredBody: 'Clear the search or choose Everyone to see every card.',
+    clearFilters: 'Clear filters',
+    refused: (key: string, blocker: string) =>
+      `${key} is blocked by ${blocker}, which is still open. Finish ${blocker}, or remove it under Blocked by.`,
+    refusedUnknown: (key: string) => `${key} is blocked by a card that is still open.`,
+    cardsLabel: (place: string) => place,
+    cell: (group: string, holder: string, column: CardColumn) =>
+      `${group}, ${holder}, ${columnNames[column]}`,
+    dnd: {
+      instructions:
+        'To pick up a card, press Space. Use the arrow keys to move it between rows, columns and places. Press Space to drop it, or Escape to put it back.',
+      pickedUp: (key: string) => `Picked up ${key}.`,
+      over: (key: string, place: string) => `${key} is over ${place}.`,
+      dropped: (key: string, place: string) => `Dropped ${key} on ${place}.`,
+      cancelled: (key: string) => `Put ${key} back where it was.`,
+    },
+  },
+
+  moveTo: {
+    button: 'Move to…',
+    label: (key: string) => `Move ${key} to…`,
+    columns: 'Column',
+    turn: 'Whose turn',
+    order: 'Order',
+    yourTurn: 'Your turn',
+    waiting: 'Waiting on someone else…',
+    unassigned: 'Unassigned',
+    up: 'Move up',
+    down: 'Move down',
+    blockedBy: (key: string) => `Blocked by ${key}`,
+    blocked: 'Blocked',
+  },
+
+  waiting: {
+    title: 'Waiting on whom, or until when?',
+    intro: 'Name who it waits on, such as Apple, a date, or both. The card keeps its owner.',
+    party: 'Party',
+    partyHint: 'Someone outside Turnkeel, such as a store or a vendor. A new name adds them.',
+    until: 'Until',
+    note: 'Note',
+    needOne: 'Name a party or a date.',
+    save: 'Set waiting',
+  },
+
+  newCard: {
+    title: 'New card',
+    titleLabel: 'Title',
+    bodyLabel: 'Description',
+    owner: 'Owner',
+    column: 'Column',
+    priority: 'Priority',
+    area: 'Area',
+    create: 'Create card',
+    created: (key: string) => `Created ${key}.`,
+    unassigned: 'Unassigned',
+    you: 'You',
+  },
+
+  card: {
+    kind: 'Card',
+    what: 'The card',
+    turn: 'Turn:',
+    more: (key: string) => `More for ${key}`,
+    copyText: 'Copy text',
+    copied: 'Copied the text of the card.',
+    copyFailed: 'The text could not be copied. Select it on the page instead.',
+    archive: 'Archive',
+    archiveTitle: (key: string) => `Archive ${key}?`,
+    archiveBody:
+      'An archived card is read-only and leaves the Board and Your turn. Its history stays. Archiving cannot be undone here.',
+    archived: (key: string) => `Archived ${key}.`,
+    archivedTag: 'Archived',
+    doneTag: 'Done',
+    titleLabel: 'Title',
+    whereItStands: 'Where it stands',
+    noStatus: 'No status line yet.',
+    body: 'Description',
+    noBody: 'No description yet.',
+    editBody: 'Edit',
+    doneEditing: 'Done editing',
+    waitsFor: 'Blocked by',
+    unblocks: 'Blocks',
+    noCards: 'None',
+    addStatus: 'Add a status line',
+    addLine: 'Add line',
+    history: 'History',
+    historyStatus: 'Status line',
+    historyMove: 'Move',
+    historyAssistant: 'Assistant',
+    historyEdit: 'Edit',
+    noHistory: 'Nothing has happened to this card yet.',
+    historyHidden: 'Your role does not read the event log, so moves and edits are not listed.',
+    fields: 'Fields',
+    owner: 'Owner',
+    column: 'Column',
+    priority: 'Priority',
+    priorityName: (priority: CardPriority) => priorityNames[priority],
+    area: 'Area',
+    noArea: 'None',
+    waitingFor: 'Waiting for',
+    notWaiting: 'Not waiting',
+    stopWaiting: 'Stop waiting',
+    changeWaiting: 'Change…',
+    blockedBy: 'Blocked by',
+    addBlocker: 'Add a card',
+    removeBlocker: (key: string) => `Remove ${key}`,
+    noBlockers: 'Nothing',
+    noOtherCards: 'No other open card in this project.',
+    byHand: 'By hand',
+    byHandHint: 'Only a person can do it, outside Turnkeel.',
+    links: 'Links',
+    noLinks: 'None',
+    addLink: 'Add link',
+    linkLabel: 'Label',
+    linkUrl: 'Address',
+    removeLink: (label: string) => `Remove the link ${label}`,
+    linkInvalid: 'Use an address that starts with http:// or https://.',
+    unassigned: 'Unassigned',
+    saving: 'Saving…',
+    saved: (time: string) => `Saved ${time}`,
+    notSaved: 'Not saved yet. It stays on this device and keeps trying.',
+    signInToSave: 'Sign in again to save. Your text stays on this device.',
+    refusedSave: (message: string) => `Not saved. ${message} It will not try again.`,
+    conflictHead: (who: string, when: string) => `Changed by ${who}, ${when}`,
+    conflictIntro:
+      'Someone else changed this text while you were writing. Both texts are here, and nothing was overwritten.',
+    keepMine: 'Keep mine',
+    useTheirs: 'Use theirs',
+    theirs: 'Their text',
+    readOnlyArchived: 'This card is archived and read-only.',
+    pendingLine:
+      'This status line may not have been saved when the page closed. Add line sends it again, once; Discard drops it.',
+    discardLine: 'Discard',
+    readOnlyNow:
+      'You can no longer change this card, so this text may not be saved. Copy it to keep it.',
+    copyMine: 'Copy my text',
+    copiedMine: 'Copied your text.',
+    /** The link from a card that Make a card made to its inbox item. */
+    fromInbox: 'From the Inbox',
+    nothingHere: 'There is nothing at this address.',
+    history_: {
+      created: 'Created the card',
+      /** The `import.item` that wrote the card. */
+      imported: 'Imported from the project hub',
+      archived: 'Archived the card',
+      /** An agent archived it on a person's word; the quote is the agent's. */
+      archivedOnWord: (person: string, quote: string | null) =>
+        `Archived the card on ${possessive(person)} word${quote === null ? '' : `, as quoted: “${quote}”`}`,
+      column: (from: CardColumn, to: CardColumn) =>
+        `Moved from ${columnNames[from]} to ${columnNames[to]}`,
+      owner: (to: string | null) => (to === null ? 'Left it unassigned' : `Gave it to ${to}`),
+      waiting: (what: string | null) =>
+        what === null ? 'No longer waiting' : `Set it waiting on ${what}`,
+      until: (date: string) => `until ${date}`,
+      blockedBy: 'Changed the cards it waits for',
+      /** A call of the assistant on the card, with how it ended. */
+      assistantCalled: (outcome: string | null) => {
+        const how = assistantOutcome(outcome);
+        return `Asked the assistant to catch up${how === '' ? '' : `, ${how}`}`;
+      },
+      rank: 'Changed its place in the order',
+      edited: (names: readonly string[]) => `Changed the ${listOf(names)}`,
+      field: {
+        title: 'title',
+        body: 'description',
+        priority: 'priority',
+        area: 'area',
+        byHand: 'by hand mark',
+        links: 'links',
+        blockedBy: 'cards it waits for',
+      } as Record<string, string>,
+    },
+  },
+
+  agents: {
+    title: 'Agent sessions',
+    intro: 'What each of your agents is doing, and which ones need you.',
+    needsYou: 'Needs you',
+    working: 'Working',
+    idle: 'Idle and finished',
+    what: 'The agent sessions',
+    emptyTitle: 'No agent has reported a session yet.',
+    emptyBody:
+      'A session shows here once an agent reports one: for Claude Code, run turnkeel hooks install in the product’s repository; another agent reports its sessions through MCP.',
+    groupEmpty: 'Nothing here.',
+    tool: (kind: AgentKind) => agentKindNames[kind],
+    kindName: (kind: AgentKind) => agentKindNames[kind],
+    state: (state: SessionState) => sessionStateNames[state],
+    lastReported: (minutes: number) =>
+      minutes < 1
+        ? 'Reported just now'
+        : minutes < 60
+          ? `Reported ${minutes} min ago`
+          : minutes < 48 * 60
+            ? `Reported ${Math.floor(minutes / 60)} h ago`
+            : `Reported ${Math.floor(minutes / 1440)} days ago`,
+    linked: (kind: 'card' | 'gate' | 'build', key: string) =>
+      `${kind === 'card' ? 'Card' : kind === 'gate' ? 'Gate' : 'Build'} ${key}`,
+    pr: 'Pull request',
+    ci: (state: 'passing' | 'failing' | 'running') =>
+      ({ passing: 'CI passing', failing: 'CI failing', running: 'CI running' })[state],
+    dismiss: 'Dismiss',
+    /** The name of Dismiss, which tells two sessions of one agent apart. */
+    dismissLabel: (agent: string, session: { linkedKey: string } | { startedAt: string }) =>
+      'linkedKey' in session
+        ? `Dismiss ${agent}'s session on ${session.linkedKey}`
+        : `Dismiss ${agent}'s session started ${session.startedAt}`,
+    defaultTitle: (agent: string, startedAt: string) => `${agent}, started ${startedAt}`,
+    /** A tool as a Session line names it: a kind of agent, or what the server sent. */
+    toolName: (tool: string) =>
+      (agentKindNames as Record<string, string | undefined>)[tool] ?? tool,
+    showMore: 'Show more',
+    dismissed: 'Moved to Idle and finished.',
+    lastEvent: (at: string) => `Last event ${at}`,
+    noEvent: 'No event yet',
+    silent:
+      'No event has arrived for 10 minutes while a session is marked working. Check that the hooks still reach this server.',
+    refused: (count: number) =>
+      `${plural(count, 'hook event was', 'hook events were')} refused in the last hour. Check the token in TURNKEEL_TOKEN: it needs sessions:write.`,
+    manage: 'Agents and tokens',
   },
 
   pwa: {

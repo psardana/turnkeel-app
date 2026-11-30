@@ -218,6 +218,38 @@ export interface CardAbilities {
   catchUp: boolean;
 }
 
+export function cardAbilities(me: Me, workspaceId: string, projectId: string): CardAbilities {
+  const principal = principalOf(me);
+  const allowed = (action: Parameters<typeof can>[1]) =>
+    can(principal, action as 'card.read', { workspaceId, projectId }).allowed;
+  return {
+    read: allowed('card.read'),
+    create: allowed('card.create'),
+    update: allowed('card.update'),
+    move: allowed('card.move'),
+    archive: allowed('card.archive'),
+    addStatus: allowed('card.status.add'),
+    readPeople: allowed('people.read'),
+    readEvents: allowed('events.read'),
+    // Catch me up: `assistant.draft` and `card.status.add` here. Whether the
+    // assistant is on is asked of the server.
+    catchUp: canUseFeature(principal, 'catch_up', { workspaceId, projectId }).allowed,
+  };
+}
+
+/**
+ * Whether the person may open a project's cards, its builds or its Activity, so the
+ * switcher may pick it. A Tester's project opens on Testing.
+ */
+export function canOpenProject(me: Me, workspaceId: string, projectId: string): boolean {
+  const principal = principalOf(me);
+  return (
+    can(principal, 'card.read', { workspaceId, projectId }).allowed ||
+    can(principal, 'build.read', { workspaceId, projectId }).allowed ||
+    can(principal, 'events.read', { workspaceId, projectId }).allowed
+  );
+}
+
 export function canReadProjectEvents(me: Me, workspaceId: string, projectId: string): boolean {
   return can(principalOf(me), 'events.read', { workspaceId, projectId }).allowed;
 }
