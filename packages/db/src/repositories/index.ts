@@ -1,9 +1,11 @@
 import type { Executor } from '../database.js';
 import { assertScope, type WorkspaceScope } from '../scope.js';
 import { agentTokensRepository, agentsRepository } from './agents.js';
+import { cardsRepository, statusLinesRepository } from './cards.js';
 import { eventsRepository } from './events.js';
 import { invitationsRepository } from './invitations.js';
 import { membersRepository, projectMembersRepository } from './members.js';
+import { partiesRepository } from './parties.js';
 import { projectsRepository } from './projects.js';
 import { workspaceRepository } from './workspace.js';
 

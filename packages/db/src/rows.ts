@@ -99,6 +99,9 @@ export type InvitationRow = typeof invitations.$inferSelect;
 export type UserRow = typeof user.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
 export type AgentTokenRow = typeof agentTokens.$inferSelect;
+export type PartyRow = typeof parties.$inferSelect;
+export type CardRow = typeof cards.$inferSelect;
+export type StatusLineRow = typeof statusLines.$inferSelect;
 
 /** Who writes a row, and when. `at` is the server's clock unless given. */
 export interface Stamp {
@@ -275,6 +278,82 @@ export function toAgentToken(row: AgentTokenRow): AgentToken {
         : { amount: row.spendCap, currency: row.spendCapCurrency },
     preset: row.preset === 'reporter' || row.preset === 'builder' ? row.preset : null,
     ...audit(row),
+  };
+}
+
+export function toParty(row: PartyRow): Party {
+  return { id: row.id, workspaceId: row.workspaceId, name: row.name, ...audit(row) };
+}
+
+/** A card as a person reads it. `projectKey` is its project's key as it is now: `APP` of `APP-12`. */
+export function toCard(row: CardRow, projectKey: string): Card {
+  const waiting =
+    row.waitingPartyId === null && row.waitingUntil === null
+      ? null
+      : { partyId: row.waitingPartyId, until: row.waitingUntil, note: row.waitingNote };
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    number: row.number,
+    key: `${projectKey}-${row.number}`,
+    title: row.title,
+    body: row.body,
+    owner:
+      row.ownerKind === null || row.ownerId === null
+        ? null
+        : { kind: row.ownerKind, id: row.ownerId },
+    column: row.column,
+    priority: row.priority,
+    rank: row.rank,
+    area: row.area,
+    waitingFor: waiting,
+    blockedBy: row.blockedBy,
+    byHand: row.byHand,
+    links: row.links.map((link) => ({ label: link.label, url: link.url })),
+    source:
+      row.sourceKind === null || row.sourceRef === null
+        ? null
+        : { kind: row.sourceKind, ref: row.sourceRef },
+    doneAt: iso(row.doneAt),
+    archivedAt: iso(row.archivedAt),
+    rev: row.rev,
+    titleBy: row.titleBy,
+    bodyBy: row.bodyBy,
+    titleDraft: row.titleDraft,
+    bodyDraft: row.bodyDraft,
+    dueOn: row.dueOn,
+    startOn: row.startOn,
+    milestoneId: row.milestoneId,
+    labelIds: row.labelIds,
+    recurrenceId: row.recurrenceId,
+    epicId: row.epicId,
+    ...audit(row),
+  };
+}
+
+/** A card without its body: what a Board tile shows. */
+export function toCardTile(row: CardRow, projectKey: string): CardTile {
+  const tile: Partial<Card> = toCard(row, projectKey);
+  delete tile.body;
+  delete tile.bodyBy;
+  delete tile.bodyDraft;
+  return tile as CardTile;
+}
+
+export function toStatusLine(row: StatusLineRow): StatusLine {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    cardId: row.cardId,
+    at: row.at.toISOString(),
+    text: row.text,
+    by: { kind: row.byKind, id: row.byId },
+    source:
+      row.sourceKind === null || row.sourceRef === null
+        ? null
+        : { kind: row.sourceKind, ref: row.sourceRef },
+    draft: row.draft,
   };
 }
 

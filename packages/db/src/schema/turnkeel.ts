@@ -515,6 +515,227 @@ export const idempotencyRecords = pgTable(
   ],
 );
 
+/**
+ * Someone outside the workspace that work can wait on. The name is unique in
+ * the workspace without regard to case. A party is made by the action that first names
+ * it, and has no event of its own.
+ */
+export const parties = pgTable(
+  'parties',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    name: text('name').notNull(),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('parties_workspace_name_lower_key').on(
+      table.workspaceId,
+      sql`lower(${table.name})`,
+    ),
+    uniqueIndex('parties_workspace_id_id_key').on(table.workspaceId, table.id),
+  ],
+);
+
+/**
+ * The number of the last card of a project. It is taken in the same
+ * transaction as the card's insert, so numbers never repeat in a project.
+ */
+export const cardCounters = pgTable('card_counters', {
+  projectId: uuid('project_id')
+    .primaryKey()
+    .references(() => projects.id),
+  workspaceId: uuid('workspace_id')
+    .notNull()
+    .references(() => workspaces.id),
+  lastNumber: integer('last_number').notNull().default(0),
+});
+
+/** One link of a card: only `http` and `https`. */
+export interface CardLinkValue {
+  label: string;
+  url: string;
+}
+
+/**
+ * A card. `owner` is a ref in two columns; `waitingFor` is three. A card is
+ * archived, never deleted. `rev` goes up with every PATCH and with nothing else.
+ */
+export const cards = pgTable(
+  'cards',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    number: integer('number').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    ownerKind: text('owner_kind').$type<RefKind>(),
+    ownerId: uuid('owner_id'),
+    column: text('column').$type<CardColumn>().notNull(),
+    priority: text('priority').$type<CardPriority>().notNull(),
+    rank: text('rank').notNull(),
+    area: text('area'),
+    waitingPartyId: uuid('waiting_party_id').references(() => parties.id),
+    waitingUntil: date('waiting_until', { mode: 'string' }),
+    waitingNote: text('waiting_note'),
+    blockedBy: uuid('blocked_by')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    byHand: boolean('by_hand').notNull().default(false),
+    links: jsonb('links')
+      .$type<CardLinkValue[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    sourceKind: text('source_kind'),
+    sourceRef: text('source_ref'),
+    doneAt: at('done_at'),
+    archivedAt: at('archived_at'),
+    rev: integer('rev').notNull().default(1),
+    titleBy: text('title_by').$type<AuthorMarker>().notNull(),
+    bodyBy: text('body_by').$type<AuthorMarker>().notNull(),
+    titleDraft: text('title_draft').$type<DraftMark>(),
+    bodyDraft: text('body_draft').$type<DraftMark>(),
+    // The plan. A date is a day with no zone; there is no check of
+    // start_on against due_on.
+    dueOn: date('due_on', { mode: 'string' }),
+    startOn: date('start_on', { mode: 'string' }),
+    milestoneId: uuid('milestone_id'),
+    /** Labels of the card's project, at most 10, kept as ids like `blocked_by`. */
+    labelIds: uuid('label_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    recurrenceId: uuid('recurrence_id'),
+    /** Its epic, of the card's project, set by its plan. */
+    epicId: uuid('epic_id'),
+    ...audit(),
+  },
+  // Typed, so that the keys between tables that name each other do not make a cycle of
+  // inferred types.
+  (table): PgTableExtraConfigValue[] => [
+    // Numbers never repeat in a project.
+    uniqueIndex('cards_project_number_key').on(table.projectId, table.number),
+    // What a status line's card is checked against: a card together with its workspace.
+    uniqueIndex('cards_workspace_id_id_key').on(table.workspaceId, table.id),
+    // The open cards of a project: what Your turn and the Board read.
+    index('cards_open_idx')
+      .on(table.workspaceId, table.projectId)
+      .where(sql`${table.archivedAt} is null and ${table.doneAt} is null`),
+    // The done cards of a project, newest first: the Done column of the Board.
+    index('cards_done_idx')
+      .on(table.projectId, table.doneAt.desc())
+      .where(sql`${table.archivedAt} is null and ${table.doneAt} is not null`),
+    index('cards_owner_idx').on(table.workspaceId, table.ownerKind, table.ownerId),
+    // A card's project is in the card's workspace: the database refuses any other.
+    foreignKey({
+      name: 'cards_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    foreignKey({
+      name: 'cards_workspace_waiting_party_fk',
+      columns: [table.workspaceId, table.waitingPartyId],
+      foreignColumns: [parties.workspaceId, parties.id],
+    }),
+    check('cards_number_check', sql`${table.number} > 0`),
+    check('cards_rev_check', sql`${table.rev} > 0`),
+    check('cards_column_check', sql`${table.column} in ('todo', 'doing', 'done')`),
+    check('cards_priority_check', sql`${table.priority} in ('high', 'normal', 'low')`),
+    check(
+      'cards_owner_check',
+      sql`(${table.ownerKind} is null and ${table.ownerId} is null) or (${table.ownerKind} in ('user', 'agent', 'party') and ${table.ownerId} is not null)`,
+    ),
+    // A card is done exactly when it is in Done (Done sets doneAt).
+    check('cards_done_check', sql`(${table.column} = 'done') = (${table.doneAt} is not null)`),
+    // waitingFor names a party, a date or both; a note alone is no waitingFor.
+    check(
+      'cards_waiting_check',
+      sql`${table.waitingPartyId} is not null or ${table.waitingUntil} is not null or ${table.waitingNote} is null`,
+    ),
+    check('cards_title_by_check', sql`${table.titleBy} in ('user', 'outside', 'agent', 'system')`),
+    check('cards_body_by_check', sql`${table.bodyBy} in ('user', 'outside', 'agent', 'system')`),
+    check(
+      'cards_drafts_check',
+      sql`coalesce(${table.titleDraft}, 'assistant') = 'assistant' and coalesce(${table.bodyDraft}, 'assistant') = 'assistant'`,
+    ),
+    check('cards_rank_check', sql`${table.rank} ~ '^[0-9A-Za-z]*[1-9A-Za-z]$'`),
+    // R74: a card's milestone is of its own project; the database refuses any other.
+    foreignKey({
+      name: 'cards_project_milestone_fk',
+      columns: [table.workspaceId, table.projectId, table.milestoneId],
+      foreignColumns: [milestones.workspaceId, milestones.projectId, milestones.id],
+    }),
+    foreignKey({
+      name: 'cards_project_recurrence_fk',
+      columns: [table.workspaceId, table.projectId, table.recurrenceId],
+      foreignColumns: [recurrenceRules.workspaceId, recurrenceRules.projectId, recurrenceRules.id],
+    }),
+    check('cards_label_ids_check', sql`cardinality(${table.labelIds}) <= 10`),
+    // R74, R85: a card's epic is of its own project; the database refuses any other.
+    foreignKey({
+      name: 'cards_project_epic_fk',
+      columns: [table.workspaceId, table.projectId, table.epicId],
+      foreignColumns: [epics.workspaceId, epics.projectId, epics.id],
+    }),
+    // The cards of an epic: its progress and whose turn they wait on.
+    index('cards_epic_idx')
+      .on(table.projectId, table.epicId)
+      .where(sql`${table.epicId} is not null`),
+    // What a card's time entries and checklist items are checked against.
+    uniqueIndex('cards_workspace_project_id_key').on(table.workspaceId, table.projectId, table.id),
+    // The Calendar and the Gantt read a project's cards by date.
+    index('cards_due_idx')
+      .on(table.projectId, table.dueOn)
+      .where(sql`${table.dueOn} is not null`),
+    check('cards_created_by_kind_check', sql`${table.createdByKind} in (${principalKindList})`),
+    check('cards_updated_by_kind_check', sql`${table.updatedByKind} in (${principalKindList})`),
+  ],
+);
+
+/**
+ * A dated line of a card's history. Lines are never edited or deleted: a
+ * trigger rejects UPDATE, DELETE and TRUNCATE (the hand-written migration
+ * `status_lines_append_only`). A correction is a new line.
+ */
+export const statusLines = pgTable(
+  'status_lines',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    cardId: uuid('card_id')
+      .notNull()
+      .references(() => cards.id),
+    at: at('at').notNull(),
+    text: text('text').notNull(),
+    byKind: text('by_kind').$type<RefKind>().notNull(),
+    byId: uuid('by_id').notNull(),
+    sourceKind: text('source_kind'),
+    sourceRef: text('source_ref'),
+    draft: text('draft').$type<DraftMark>(),
+  },
+  (table) => [
+    // A card's lines, newest first, and the newest line of each card.
+    index('status_lines_card_at_idx').on(table.cardId, table.at.desc(), table.id.desc()),
+    foreignKey({
+      name: 'status_lines_workspace_card_fk',
+      columns: [table.workspaceId, table.cardId],
+      foreignColumns: [cards.workspaceId, cards.id],
+    }),
+    check('status_lines_by_kind_check', sql`${table.byKind} in ('user', 'agent', 'party')`),
+    check('status_lines_draft_check', sql`coalesce(${table.draft}, 'assistant') = 'assistant'`),
+  ],
+);
+
 /** A run of a routine: made by the job, started and finished by its agent. */
 export const routineRuns = pgTable(
   'routine_runs',
