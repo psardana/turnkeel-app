@@ -73,6 +73,8 @@ export function holderName(holder: Holder): string {
   }
 }
 
+const iconClass = 'size-3.5 shrink-0';
+
 export function HolderMark({ holder, className }: { holder: Holder; className?: string }) {
   // At most the width it is given, so a long name is cut, never pushed past its column.
   const base = cn('inline-flex max-w-full min-w-0 items-center gap-1.5', className);
