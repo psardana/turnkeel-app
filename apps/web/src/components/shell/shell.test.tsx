@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppFrame } from '@/components/app-header';
 import { SessionContext, WorkspaceContext } from '@/features/session/session';
 import { abilitiesIn } from '@/lib/permissions';
+import { turnQuery } from '@/lib/cards';
 import { keys } from '@/lib/queries';
 import { testId } from '@/testing/events';
 import { BottomBar } from './bottom-bar';
