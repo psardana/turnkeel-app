@@ -89,6 +89,24 @@ export function rankBetween(low: string | null, high: string | null): string {
 }
 
 /**
+ * The longest rank a card is given. A place found between two neighbours that would be
+ * longer, or two neighbours with the same rank, make the project's order be spread
+ * again (`spreadRanks`) before the card is placed.
+ */
+export const RANK_MAX_LENGTH = 64;
+
+/** The rank of the number `value` written in `width` digits. */
+function digitsOf(value: number, width: number): string {
+  let text = '';
+  let rest = value;
+  for (let index = 0; index < width; index += 1) {
+    text = DIGITS[rest % BASE]! + text;
+    rest = Math.floor(rest / BASE);
+  }
+  return text;
+}
+
+/**
  * `count` ranks in order, spread evenly over the shortest width that leaves room of at
  * least one rank between two neighbours. None ends in 0, and all have the same width,
  * so they order as their numbers do. A thousand cards take two digits, and a project

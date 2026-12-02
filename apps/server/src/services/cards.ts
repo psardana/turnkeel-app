@@ -62,6 +62,7 @@ import {
   type WaitingForInput,
   type OnWordInput,
 } from '@turnkeel/protocol';
+import { HttpError, assertAllowed, notFound } from '../http/errors.js';
 import { messages } from '../messages.js';
 import {
   authorize,
@@ -425,6 +426,44 @@ class PartyRefused extends Error {
   constructor(decision: Denied) {
     super(decision.reason);
     this.decision = decision;
+  }
+}
+
+/** Runs a write that may name a new party, and records a refused one as R25 says. */
+async function refusingParty<T>(
+  ctx: ServiceContext,
+  action: 'card.create' | 'card.move',
+  projectId: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (!(error instanceof PartyRefused)) throw error;
+    await recordDenied(ctx, action, error.decision, { projectId });
+    assertAllowed(error.decision);
+    throw error;
+  }
+}
+
+/**
+ * True when a person's name or handle, or an agent's name, is `name`, without regard to
+ * case: a party of that name would read as that person or agent wherever it is shown.
+ */
+export function nameOfSomeone(directory: Directory, name: string): boolean {
+  const wanted = name.toLowerCase();
+  for (const person of directory.people.values()) {
+    if (person.name.toLowerCase() === wanted || person.handle?.toLowerCase() === wanted) {
+      return true;
+    }
+  }
+  return directory.agents.some((agent) => agent.name.toLowerCase() === wanted);
+}
+
+/** Refuses a name for a new party, or for a renamed one, that a person or an agent has. */
+export function assertPartyName(directory: Directory, name: string): void {
+  if (nameOfSomeone(directory, name)) {
+    throw new HttpError('unprocessable', messages.errors.partyNameOfPerson);
   }
 }
 
@@ -834,6 +873,15 @@ async function spreadOrder(
       .map((card, index) => ({ id: card.id, rank: spread[index]! }))
       .filter((card, index) => card.rank !== order[index]!.rank),
   );
+}
+
+/** The rank of a new card at the end of the project's order. */
+export async function rankAtEnd(repos: Repositories, projectId: string): Promise<string> {
+  const { below } = await repos.cards.rankNeighbours(projectId, null);
+  const rank = rankBetween(below, null);
+  if (rank.length <= RANK_MAX_LENGTH) return rank;
+  await spreadOrder(repos, projectId, null);
+  return rankBetween((await repos.cards.rankNeighbours(projectId, null)).below, null);
 }
 
 /**

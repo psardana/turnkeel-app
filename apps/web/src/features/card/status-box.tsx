@@ -4,6 +4,7 @@ import { CircleXIcon, TriangleAlertIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { useSession, useWorkspace } from '@/features/session/session';
 import { errorMessage } from '@/lib/api';
 import { addStatusLine, newIdempotencyKey } from '@/lib/cards';
 import { keys } from '@/lib/queries';

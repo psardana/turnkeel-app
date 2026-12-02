@@ -14,6 +14,7 @@ import type {
 import { HUMAN_TEXT_NOTICE } from '@turnkeel/protocol';
 import { assertAllowed, notFound } from '../http/errors.js';
 import { authorize, idOr404, openProject, openWorkspace, reposOf } from './access.js';
+import { assertPartyName } from './cards.js';
 import { appendEvent, stampOf, type ServiceContext } from './context.js';
 import { loadDirectory } from './directory.js';
 import { partyForAgent, peopleForAgent } from './present.js';

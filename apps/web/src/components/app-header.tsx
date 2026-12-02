@@ -29,6 +29,7 @@ import { authClient } from '@/lib/auth-client';
 import { usePhone } from '@/lib/media';
 import { canOpenProject } from '@/lib/permissions';
 import { useNavigatingMenuFocus, wantViewHeadingFocus } from '@/lib/return-focus';
+import { clearDrafts } from '@/lib/save-rule';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
 

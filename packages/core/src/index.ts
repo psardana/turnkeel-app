@@ -58,6 +58,7 @@ export {
   type TurnLines,
   type TurnLinesInput,
 } from './lines.js';
+export { RANK_MAX_LENGTH, compareRanks, isRank, rankBetween, spreadRanks } from './rank.js';
 export {
   actionsOfScopes,
   anyReadScopeActions,

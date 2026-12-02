@@ -29,6 +29,7 @@ import {
   type TestServer,
   type World,
 } from '../testing/harness.js';
+import { reposOf } from '../services/access.js';
 import { REQUEST_ID_HEADER } from './app.js';
 
 describe.each(testEngines)('cards, status lines and parties on %s', (engine) => {
@@ -199,6 +200,57 @@ describe.each(testEngines)('cards, status lines and parties on %s', (engine) => 
       expect(named.card.waitingFor?.partyId).toBe(made.card.owner?.id);
       const again = await bodyOf<CardView>(await post({ owner: 'party:SOMEBODY NEW' }));
       expect(again.card.owner?.id).toBe(made.card.owner?.id);
+    });
+
+    it("refuses with 422 a new party called as a person's name or handle, or an agent's name", async () => {
+      for (const name of [
+        'Mia Member',
+        'mia member',
+        'MIA-MEMBER',
+        'olive',
+        'Builder',
+        '@olive',
+        'agent:x',
+        'party:x',
+      ]) {
+        const response = await t.post(
+          '/api/v1/workspaces/acme/projects/app/cards',
+          { title: 'x', owner: `party:${name}` },
+          w.member,
+        );
+        expect(response.status, name).toBe(422);
+      }
+      const list = await bodyOf<PartyList>(await t.get('/api/v1/workspaces/acme/parties', w.owner));
+      const party = list.items[0]!;
+      const renamed = await t.patch(`/api/v1/parties/${party.id}`, { name: 'Olive' }, w.owner);
+      expect(renamed.status).toBe(422);
+    });
+
+    it('an agent token makes a new party only with workspaceWide, and its refusal is in the log', async () => {
+      const narrow = await makeToken({ scopes: ['cards:read', 'cards:write'] });
+      const before = (await eventsOf(t, 'acme')).length;
+      const refused = await bearer(narrow, 'POST', '/api/v1/workspaces/acme/projects/app/cards', {
+        title: 'x',
+        waitingFor: { party: 'party:Agency' },
+      });
+      expect(refused.status).toBe(403);
+      expect((await errorOf(refused)).rule).toBe('R11');
+      const events = (await eventsOf(t, 'acme')).slice(before);
+      expect(events.map((event) => [event.type, event.data])).toEqual([
+        ['access.denied', { action: 'card.create', rule: 'R11', answer: 'forbidden', repeats: 0 }],
+      ]);
+      // A party the workspace has is named without workspaceWide.
+      const existing = await bearer(narrow, 'POST', '/api/v1/workspaces/acme/projects/app/cards', {
+        title: 'x',
+        waitingFor: { party: 'Lawyer' },
+      });
+      expect(existing.status).toBe(201);
+      const wide = await makeToken({ scopes: ['cards:read', 'cards:write'], workspaceWide: true });
+      const made = await bearer(wide, 'POST', '/api/v1/workspaces/acme/projects/app/cards', {
+        title: 'x',
+        waitingFor: { party: 'party:Agency' },
+      });
+      expect(made.status).toBe(201);
     });
 
     it('refuses an owner it cannot name with 422: an unknown handle or agent, a Tester, someone of another workspace', async () => {

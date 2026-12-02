@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RANK_MAX_LENGTH, compareRanks, isRank, rankBetween, spreadRanks } from './index.js';
 
 /** A small random generator with a seed, so a failure can be run again. */
 function random(seed: number) {

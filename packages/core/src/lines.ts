@@ -412,6 +412,24 @@ function placeOf(line: TurnLine, list: 'mine' | 'others'): SortKey {
   }
 }
 
+/** The sort key of a place a cursor held, with the holder's name as it is now. */
+function keyOfPlace(
+  place: SortKey,
+  list: 'mine' | 'others',
+  nameOf: (ref: Ref) => string,
+): SortKey | null {
+  if (list === 'mine') return place;
+  const [order, kind, id, ...rest] = place;
+  const named = [groupOrder.agent, groupOrder.person, groupOrder.party];
+  if (typeof order !== 'number' || !named.includes(order)) return place;
+  if ((kind !== 'user' && kind !== 'agent' && kind !== 'party') || typeof id !== 'string') {
+    return null;
+  }
+  return [order, nameOf({ kind, id }).toLowerCase(), id, ...rest];
+}
+
+const encodeCursor = (place: SortKey) => btoa(encodeURIComponent(JSON.stringify(place)));
+
 function decodeCursor(cursor: string): SortKey | null {
   try {
     const key = JSON.parse(decodeURIComponent(atob(cursor))) as unknown;

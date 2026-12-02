@@ -605,6 +605,17 @@ export type AddStatusRequest = z.infer<typeof addStatusRequestSchema>;
 /** How a request names a new party: `party:<Name>`. */
 export const NEW_PARTY_PREFIX = 'party:';
 
+/**
+ * A party's name: one line of at most 80 characters that does not start with `@`,
+ * `agent:` or `party:`, which name people, agents and new parties in a request.
+ */
+export const partyNameSchema = oneLine(PARTY_NAME_MAX).refine(
+  (value) => !/^(@|agent:|party:)/i.test(value),
+  refusedText(
+    'A party name cannot start with @, agent: or party:. Those name people, agents and new parties.',
+  ),
+);
+
 /** `PATCH /parties/:id`: a new name, under `card.update` by the workspace role. */
 export const renamePartyRequestSchema = z.strictObject({ name: partyNameSchema });
 
