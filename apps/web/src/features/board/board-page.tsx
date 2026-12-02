@@ -19,6 +19,7 @@ import { boardQuery, cardIdQuery, peopleQuery } from '@/lib/cards';
 import { usePhone, useMediaQuery } from '@/lib/media';
 import { cardAbilities, canOpenProject } from '@/lib/permissions';
 import { projectsQuery } from '@/lib/queries';
+import { useSheetTitleFocus } from '@/lib/return-focus';
 import { namesOf } from '@/lib/holders';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
@@ -315,6 +316,8 @@ function ProjectBoard({
   const cardId = useCardId(workspace.slug, openKey, board.data);
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // A card opened as a sheet gives the focus to its title.
+  const sheetFocus = useSheetTitleFocus(titleId);
 
   const pane = (
     <section

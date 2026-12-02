@@ -1,4 +1,5 @@
 import { expect, fitsViewport, test } from './support/fixtures.ts';
+import { callFrom, readCard, seed } from './support/cards.ts';
 
 /**
  * Your turn and the Board on a phone: the list is the page,
@@ -85,6 +86,24 @@ test('the Board on a phone: sections, the column as a chip, and Move to… as a 
     ).toBeGreaterThanOrEqual(44);
   }
   expect(await fitsViewport(page)).toBe(true);
+});
+
+test('the Board on a phone shows older done cards on request', async ({ page, enter }) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const call = callFrom(page);
+  for (let index = 0; index < 7; index += 1) {
+    await call('POST', `/workspaces/my-workspace/projects/${seeded.project.key}/cards`, {
+      title: `Old work ${index}`,
+      column: 'done',
+    });
+  }
+  await page.goto(`/w/my-workspace/board?project=${seeded.project.key}`);
+  const older = page.getByRole('button', { name: 'Show older, 2 more' });
+  await expect(older).toBeVisible();
+  await older.click();
+  await expect(page.getByText('Old work 0')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Show older/ })).toHaveCount(0);
 });
 
 test('a card in a sheet on a phone: focus on its title, one bar, and Move to… with the overflow button on one row', async ({

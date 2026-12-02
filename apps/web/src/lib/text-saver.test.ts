@@ -2,8 +2,23 @@ import type { CardView } from '@turnkeel/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tileOf, viewOf } from '@/testing/cards';
 import { ApiError } from './api';
+import {
+  classifyFailure,
+  clearDrafts,
+  draftOwner,
+  loadDraft as loadOwned,
+  loadDraftAt,
+  retryDelay,
+  SAVE_DELAY_MS,
+  storeDraft,
+  type DraftOwner,
+} from './save-rule';
 
 const CARD = tileOf();
+const USER = '00000000-0000-4000-8000-0000000000aa';
+const OWNER: DraftOwner = { userId: USER, tabId: 'tab-a' };
+const loadDraft = (cardId: string, field: string, owner: DraftOwner = OWNER) =>
+  loadOwned(owner, cardId, field);
 
 /** A saver whose timers the test runs by hand, with what it shows. */
 function saverWith(
@@ -163,6 +178,92 @@ describe('the save rule', () => {
     await tick();
     expect(save).toHaveBeenLastCalledWith('Theirs, edited', 5);
     expect(shown.state.kind).toBe('saved');
+  });
+
+  it('a draft belongs to one person and one tab: another tab neither sees nor clears it', async () => {
+    let answer: (view: CardView) => void = () => undefined;
+    const held = vi.fn(() => new Promise<CardView>((resolve) => (answer = resolve)));
+    const first = saverWith(held, { userId: USER, tabId: 'tab-a' });
+    first.saver.type('Typed in tab A');
+    void first.tick();
+    const other = saverWith((text) => Promise.resolve(viewOf(tileOf({ title: text, rev: 4 }))), {
+      userId: USER,
+      tabId: 'tab-b',
+    });
+    expect(other.shown.text).toBe(CARD.title);
+    other.saver.type('Typed in tab B');
+    await other.tick();
+    expect(other.shown.state.kind).toBe('saved');
+    // Tab B's save cleared tab B's draft only.
+    expect(loadDraft(CARD.id, 'title', { userId: USER, tabId: 'tab-a' })?.text).toBe(
+      'Typed in tab A',
+    );
+    // Another person on the same device sees nothing of it.
+    expect(loadDraft(CARD.id, 'title', { userId: 'someone-else', tabId: 'tab-a' })).toBeNull();
+    answer(viewOf(tileOf({ title: 'Typed in tab A', rev: 5 })));
+    await vi.waitFor(() => expect(first.shown.state.kind).toBe('saved'));
+    expect(loadDraft(CARD.id, 'title', { userId: USER, tabId: 'tab-a' })).toBeNull();
+  });
+
+  it('forgets a draft only when it is still the text the server took', async () => {
+    let answer: (view: CardView) => void = () => undefined;
+    const save = vi.fn(() => new Promise<CardView>((resolve) => (answer = resolve)));
+    const { saver, shown, tick } = saverWith(save);
+    saver.type('First');
+    void tick();
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    // Another page of this tab kept a newer text meanwhile.
+    storeDraft(OWNER, CARD.id, 'title', { text: 'Newer', base: CARD.title, rev: 3 });
+    answer(viewOf(tileOf({ title: 'First', rev: 4 })));
+    await vi.waitFor(() => expect(shown.state.kind).toBe('saved'));
+    expect(loadDraft(CARD.id, 'title')?.text).toBe('Newer');
+  });
+
+  it('a disposed saver starts nothing and tells nobody, and its draft waits on the device', async () => {
+    const save = vi
+      .fn<(text: string, rev: number) => Promise<CardView>>()
+      .mockRejectedValue(new ApiError({ status: 0, code: 'network', message: 'No answer.' }));
+    const { saver, shown, timers } = saverWith(save);
+    saver.type('Mine');
+    saver.flush();
+    saver.dispose();
+    const atDispose = shown.state.kind;
+    const planned = timers.length;
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The failure that followed was told to nobody, and no retry was planned.
+    expect(shown.state.kind).toBe(atDispose);
+    expect(timers).toHaveLength(planned);
+    saver.type('More');
+    saver.flush();
+    saver.setStored('Theirs', 9);
+    expect(timers).toHaveLength(planned);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(shown.text).toBe(CARD.title);
+    expect(loadDraft(CARD.id, 'title')?.text).toBe('Mine');
+  });
+
+  it('sign-out forgets every draft of that person, in every tab, and nobody else’s', () => {
+    const draft = { text: 'x', base: '', rev: 1 };
+    storeDraft({ userId: USER, tabId: 'tab-a' }, CARD.id, 'title', draft);
+    storeDraft({ userId: USER, tabId: 'tab-b' }, CARD.id, 'body', draft);
+    storeDraft({ userId: 'someone-else', tabId: 'tab-a' }, CARD.id, 'title', draft);
+    window.localStorage.setItem(`turnkeel.draft.card.${CARD.id}.title`, JSON.stringify(draft));
+    window.localStorage.setItem('turnkeel.theme', 'dark');
+    clearDrafts(USER);
+    expect(loadDraft(CARD.id, 'title', { userId: USER, tabId: 'tab-a' })).toBeNull();
+    expect(loadDraft(CARD.id, 'body', { userId: USER, tabId: 'tab-b' })).toBeNull();
+    expect(loadDraft(CARD.id, 'title', { userId: 'someone-else', tabId: 'tab-a' })).not.toBeNull();
+    expect(window.localStorage.getItem(`turnkeel.draft.card.${CARD.id}.title`)).toBeNull();
+    expect(window.localStorage.getItem('turnkeel.theme')).toBe('dark');
+  });
+
+  it('keeps one tab id per tab, across reloads', () => {
+    window.sessionStorage.clear();
+    const one = draftOwner(USER);
+    expect(draftOwner(USER)).toEqual(one);
+    window.sessionStorage.clear();
+    expect(draftOwner(USER).tabId).not.toBe(one.tabId);
   });
 
   it('sorts failures: retry what may pass, show both texts on a stale rev, stop on a refusal', () => {

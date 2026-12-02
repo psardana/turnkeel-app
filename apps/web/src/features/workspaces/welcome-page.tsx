@@ -17,6 +17,7 @@ import { useSession } from '@/features/session/session';
 import { PlainHeader } from '@/features/sign-in/sign-in-page';
 import { authClient } from '@/lib/auth-client';
 import { keys } from '@/lib/queries';
+import { clearDrafts } from '@/lib/save-rule';
 import { messages } from '@/messages';
 
 type WorkspaceField = 'product' | 'name' | 'slug' | 'key' | 'handle';

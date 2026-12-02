@@ -68,6 +68,46 @@ export interface DraftOwner {
   tabId: string;
 }
 
+const DRAFT_PREFIX = 'turnkeel.draft.';
+const TAB_KEY = 'turnkeel.tab';
+let pageTab: string | null = null;
+
+function newTabId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+/** This tab's id, kept in `sessionStorage`, so a reload of the tab keeps it. */
+export function tabId(): string {
+  try {
+    const kept = window.sessionStorage.getItem(TAB_KEY);
+    if (kept) return kept;
+    const made = newTabId();
+    window.sessionStorage.setItem(TAB_KEY, made);
+    return made;
+  } catch {
+    // Without session storage the id lives as long as the page.
+    pageTab ??= newTabId();
+    return pageTab;
+  }
+}
+
+export function draftOwner(userId: string): DraftOwner {
+  return { userId: userId.toLowerCase(), tabId: tabId() };
+}
+
+const ownerPrefix = (owner: DraftOwner) => `${DRAFT_PREFIX}${owner.userId}.${owner.tabId}.`;
+
+/**
+ * What a draft is kept for: one field of one item, such as `card.<id>.title` or
+ * `note.<step id>`, the ids in lower case.
+ */
+export const cardTarget = (cardId: string, field: string) =>
+  `card.${cardId.toLowerCase()}.${field}`;
+
 function storage(): Storage | null {
   try {
     return window.localStorage;
@@ -124,6 +164,30 @@ export function clearDraftAt(owner: DraftOwner, target: string, confirmed?: stri
 
 export function loadDraft(owner: DraftOwner, cardId: string, field: string): Draft | null {
   return loadDraftAt(owner, cardTarget(cardId, field));
+}
+
+/**
+ * Forgets every draft of a person on this device, in every tab, and the drafts kept
+ * before drafts had an owner. Called on sign-out.
+ */
+export function clearDrafts(userId: string | null): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    const mine = userId === null ? null : `${DRAFT_PREFIX}${userId.toLowerCase()}.`;
+    const legacy = [`${DRAFT_PREFIX}card.`, `${DRAFT_PREFIX}status.`];
+    const doomed: string[] = [];
+    for (let index = 0; index < store.length; index += 1) {
+      const key = store.key(index);
+      if (key === null || !key.startsWith(DRAFT_PREFIX)) continue;
+      if (mine === null || key.startsWith(mine) || legacy.some((old) => key.startsWith(old))) {
+        doomed.push(key);
+      }
+    }
+    for (const key of doomed) store.removeItem(key);
+  } catch {
+    // Nothing more can be done.
+  }
 }
 
 /**

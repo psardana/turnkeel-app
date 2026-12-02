@@ -1,4 +1,5 @@
 import { useRouter } from '@tanstack/react-router';
+import { useCallback, useRef } from 'react';
 
 /**
  * For a dialog that is opened by state and not by a trigger of its own: remembers

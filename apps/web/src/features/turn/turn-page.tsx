@@ -37,6 +37,7 @@ import {
   type Names,
 } from '@/lib/holders';
 import { usePhone, useMediaQuery } from '@/lib/media';
+import { takeViewHeadingFocus, useSheetTitleFocus } from '@/lib/return-focus';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
 
@@ -152,6 +153,7 @@ export function TurnPage() {
     node.focus({ preventScroll: true });
   }, []);
   const titleId = useId();
+  const sheetFocus = useSheetTitleFocus(titleId);
 
   // However the item or the step closes, by Close, Escape or the browser's Back, focus
   // goes back to the line or the step that was open, or the list's heading.
@@ -166,6 +168,8 @@ export function TurnPage() {
     });
     return () => cancelAnimationFrame(frame);
   }, [openKey]);
+
+  const closeItem = () => void open(undefined);
 
   // A line is a plain link: the router would mark the open one as the page, and it is
   // the open line, which carries `aria-current="true"`.

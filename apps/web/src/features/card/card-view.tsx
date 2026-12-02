@@ -16,6 +16,16 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from 'lucide-react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref as ReactRef,
+} from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Field } from '@/components/form';
@@ -38,6 +48,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useSession, useWorkspace } from '@/features/session/session';
 import { errorMessage, isNotFound } from '@/lib/api';
 import { historyOf } from '@/lib/card-history';
+import { beginCardWrite } from '@/lib/card-writes';
 import {
   archiveCard,
   boardQuery,
@@ -679,6 +690,41 @@ export const unsavedText = (saved: { dirty: boolean; state: SaveState }) =>
   saved.state.kind === 'refused' ||
   saved.state.kind === 'retrying' ||
   saved.state.kind === 'paused';
+
+/**
+ * Under a text that may not be saved: when the card can no longer be changed here, or
+ * the server refused the text, the text stays on the screen and can be copied, so it is
+ * not lost.
+ */
+export function KeepYourText({
+  text,
+  editable,
+  state,
+}: {
+  text: string;
+  editable: boolean;
+  state: SaveState;
+}) {
+  if (editable && state.kind !== 'refused') return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(messages.card.copiedMine);
+    } catch {
+      toastFailure(messages.card.copyFailed);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {!editable && state.kind !== 'refused' ? (
+        <p className="text-meta text-state-changes">{messages.card.readOnlyNow}</p>
+      ) : null}
+      <Button variant="outline" size="sm" onClick={() => void copy()}>
+        {messages.card.copyMine}
+      </Button>
+    </div>
+  );
+}
 
 function TitleField({
   context,

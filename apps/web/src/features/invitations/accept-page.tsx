@@ -19,6 +19,7 @@ import { authClient } from '@/lib/auth-client';
 import { formatDateTime } from '@/lib/dates';
 import { refusal } from '@/lib/form-errors';
 import { keys, meQuery, serverQuery } from '@/lib/queries';
+import { clearDrafts } from '@/lib/save-rule';
 import { handleFrom } from '@/lib/slug';
 import { messages } from '@/messages';
 

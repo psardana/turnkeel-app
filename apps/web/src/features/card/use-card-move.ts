@@ -3,6 +3,14 @@ import type { Board, CardTile, CardView, MoveCardRequest, Turn } from '@turnkeel
 import { useCallback } from 'react';
 import { useWorkspace } from '@/features/session/session';
 import { errorMessage } from '@/lib/api';
+import {
+  moveOnBoard,
+  patchOfMove,
+  predictTurn,
+  restoreOnBoard,
+  type Destination,
+} from '@/lib/board-move';
+import { beginCardWrite } from '@/lib/card-writes';
 import { moveCard } from '@/lib/cards';
 import { keys } from '@/lib/queries';
 import { toastFailure } from '@/lib/toast';

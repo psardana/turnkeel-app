@@ -149,6 +149,79 @@ test('a link to a card that is not there says so, and an empty project says what
   ).toBeVisible();
 });
 
+test('a status line of one long word scrolls nothing sideways, on Your turn and on the Board', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const call = callFrom(page);
+  const me = (await call('GET', '/me')) as { user: { id: string } };
+  const made = (await call(
+    'POST',
+    `/workspaces/my-workspace/projects/${seeded.project.key}/cards`,
+    { title: 'A card with a long word', owner: { kind: 'user', id: me.user.id } },
+  )) as { card: { id: string } };
+  await call('POST', `/cards/${made.card.id}/status`, { text: 'x'.repeat(300) });
+  for (const width of [390, 800, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const view of ['turn', 'board']) {
+      await page.goto(`/w/my-workspace/${view}?project=${seeded.project.key}`);
+      await expect(page.getByText('A card with a long word').first()).toBeVisible();
+      expect(await fitsViewport(page), `${view} at ${width} px`).toBe(true);
+    }
+    // The list column of Your turn does not scroll sideways either.
+    await page.goto(`/w/my-workspace/turn?project=${seeded.project.key}`);
+    const line = page.locator('[data-item]').filter({ hasText: 'A card with a long word' });
+    const fits = await line.evaluate((element) => element.scrollWidth <= element.clientWidth);
+    expect(fits, `the line at ${width} px`).toBe(true);
+  }
+});
+
+test('the browser’s Back closes the pane and gives the focus back to the line that was open', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const { cards } = seeded;
+  await page.goto(`/w/my-workspace/turn?project=${seeded.project.key}`);
+  await page.getByRole('link', { name: new RegExp(cards.second!.title) }).click();
+  await expect(page.getByRole('region', { name: cards.second!.title })).toBeVisible();
+  await page.goBack();
+  await expect(page).not.toHaveURL(/item=/);
+  await expect(page.locator(`[data-item="card:${cards.second!.key}"]`)).toBeFocused();
+});
+
+test('a line with no status line says so, and a row behind your own turn is named so in the pane', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const call = callFrom(page);
+  const me = (await call('GET', '/me')) as { user: { id: string } };
+  await call('POST', `/workspaces/my-workspace/projects/${seeded.project.key}/cards`, {
+    title: 'A card nobody wrote on',
+    owner: { kind: 'user', id: me.user.id },
+  });
+  await page.goto(`/w/my-workspace/turn?project=${seeded.project.key}`);
+  const line = page
+    .getByRole('list', { name: 'Your turn' })
+    .getByRole('listitem')
+    .filter({ hasText: 'A card nobody wrote on' });
+  await expect(line).toContainText('No status line yet');
+  await expect(line).not.toContainText('To do');
+
+  await page
+    .getByRole('region', { name: 'Waiting on others' })
+    .getByRole('link', { name: new RegExp(seeded.cards.blocked!.title) })
+    .click();
+  const pane = page.getByRole('region', { name: seeded.cards.blocked!.title });
+  await expect(pane.getByText('Blocked until you act', { exact: true })).toBeVisible();
+  await expect(pane.getByText(/^Waiting on/)).toHaveCount(0);
+});
+
 test('Waiting on others keeps a readable title beside a blocked tag', async ({ page, enter }) => {
   await enter(page);
   const seeded = await seed(page);

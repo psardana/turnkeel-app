@@ -195,6 +195,23 @@ export function streamShowsActor(principal: Principal, event: EventToRead): bool
   }).allowed;
 }
 
+/** An event about an item of a project, read under the item's read action. */
+function inProject(
+  principal: Principal,
+  action:
+    | 'gate.read'
+    | 'listing.read'
+    | 'asset.read'
+    | 'post.read'
+    | 'release.read'
+    | 'inbox.read'
+    | 'doc.read',
+  event: EventToRead,
+): Decision {
+  if (event.projectId === null) return hide();
+  return can(principal, action, { workspaceId: event.workspaceId, projectId: event.projectId });
+}
+
 /**
  * What an agent gets of the Workspace area. No scope reads a workspace or a
  * project as such, so:

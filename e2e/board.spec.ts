@@ -1,4 +1,5 @@
 import { expect, test } from './support/fixtures.ts';
+import { callFrom, cell, drag, press, readCard, seed, tile } from './support/cards.ts';
 
 /**
  * The Board: its groups, drag and drop by pointer and by keyboard with the
@@ -377,6 +378,208 @@ test('New card makes a card with a title and optional fields', async ({ page, en
   await expect(cell(page, 'Your turn', 'You', 'In progress')).toContainText(
     'Translate the screenshots',
   );
+});
+
+test('switching the open card keeps each card’s title and status line to itself', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const a = seeded.cards.first!;
+  const b = seeded.cards.second!;
+  await page.goto(`${board(seeded.project.key)}&card=${a.key}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(title).toHaveValue(a.title);
+  // Typed in A, and not yet saved: no blur, and B is opened at once.
+  await title.fill('Write the store description, edited');
+  await page.getByRole('textbox', { name: 'Add a status line' }).fill('A draft for A only');
+  await tile(page, b.key).getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`card=${b.key}`));
+
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(b.title);
+  await expect(page.getByRole('textbox', { name: 'Add a status line' })).toHaveValue('');
+  // A's text went to A, and B is untouched.
+  await expect
+    .poll(async () => (await readCard(page, a.id)).card.title)
+    .toBe('Write the store description, edited');
+  await page.waitForTimeout(1500);
+  const untouched = await readCard(page, b.id);
+  expect(untouched.card.title).toBe(b.title);
+  expect(untouched.statusLines.map((line) => line.text)).toEqual([
+    'Works on a phone; the tablet layout is next.',
+  ]);
+  // A's status line is still a draft of A's.
+  await tile(page, a.key).getByRole('link').click();
+  await expect(page.getByRole('textbox', { name: 'Add a status line' })).toHaveValue(
+    'A draft for A only',
+  );
+});
+
+test('a title typed in two tabs: the tab whose save was held still offers its text after a reload', async ({
+  page,
+  context,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const card = seeded.cards.second!;
+  const url = `${board(seeded.project.key)}&card=${card.key}`;
+  await page.goto(url);
+  const other = await context.newPage();
+  await other.goto(url);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(title).toHaveValue(card.title);
+  await expect(other.getByRole('textbox', { name: 'Title' })).toHaveValue(card.title);
+
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let sent = false;
+  await page.route('**/api/v1/cards/*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      sent = true;
+      await held;
+    }
+    await route.fallback();
+  });
+  await title.fill('Typed in the first tab');
+  await title.blur();
+  await expect.poll(() => sent).toBe(true);
+
+  const otherTitle = other.getByRole('textbox', { name: 'Title' });
+  await otherTitle.fill('Typed in the second tab');
+  await otherTitle.blur();
+  await expect
+    .poll(async () => (await readCard(page, card.id)).card.title)
+    .toBe('Typed in the second tab');
+
+  release();
+  await expect(page.getByRole('button', { name: 'Keep mine' })).toBeVisible();
+  await page.unrouteAll({ behavior: 'wait' });
+  await page.reload();
+  // The first tab's text is still offered, beside the other one.
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed in the first tab');
+  await expect(page.getByRole('group', { name: 'Their text' })).toContainText(
+    'Typed in the second tab',
+  );
+});
+
+test('a tile shows at most three lines of its newest status line', async ({ page, enter }) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const card = seeded.cards.second!;
+  const lines = [
+    'The first line of a long status line, long enough to fill the tile.',
+    'The second line says what was tried after the first.',
+    'The third line says what came of it.',
+    'The fourth line should not be seen on the tile.',
+    'The fifth line should not be seen either.',
+  ];
+  await callFrom(page)('POST', `/cards/${card.id}/status`, { text: lines.join('\n') });
+  await page.goto(board(seeded.project.key));
+  const status = tile(page, card.key).locator('p[title]');
+  await expect(status).toContainText('The first line');
+  const shape = await status.evaluate((element) => ({
+    height: element.getBoundingClientRect().height,
+    line: parseFloat(getComputedStyle(element).lineHeight),
+    scroll: element.scrollHeight,
+  }));
+  expect(Math.round(shape.height / shape.line)).toBe(3);
+  expect(shape.scroll).toBeGreaterThan(shape.height);
+});
+
+test('Done counts every done card, and Show older is a button', async ({ page, enter }) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const call = callFrom(page);
+  for (let index = 0; index < 7; index += 1) {
+    await call('POST', `/workspaces/my-workspace/projects/${seeded.project.key}/cards`, {
+      title: `Old work ${index}`,
+      column: 'done',
+    });
+  }
+  await page.goto(board(seeded.project.key));
+  await expect(page.getByText('Done 8, 6 shown', { exact: true })).toBeVisible();
+  const older = page.getByRole('button', { name: 'Show older, 2 more' });
+  await expect(older).toBeVisible();
+  await older.click();
+  await expect(page.getByText('Old work 0')).toBeVisible();
+  await expect(page.getByText('Done 8', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Show older/ })).toHaveCount(0);
+});
+
+test('Cancel in the Waiting dialog after a drag gives the focus back to the tile', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const { cards } = seeded;
+  await page.goto(board(seeded.project.key));
+  await drag(
+    page,
+    tile(page, cards.second!.key).getByRole('link'),
+    cell(page, 'Waiting on someone else', 'Store review', 'To do'),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Waiting on whom, or until when?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(tile(page, cards.second!.key).getByRole('link')).toBeFocused();
+});
+
+test('the open card’s title wraps, so a long title is seen whole', async ({ page, enter }) => {
+  await enter(page);
+  const seeded = await seed(page);
+  const card = seeded.cards.second!;
+  const long =
+    'Check the export on a small screen, then on a tablet, then on the largest phone we have';
+  await callFrom(page)('PATCH', `/cards/${card.id}`, { rev: 1, title: long });
+  await page.goto(`${board(seeded.project.key)}&card=${card.key}`);
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(title).toHaveValue(long);
+  const fits = await title.evaluate(
+    (element) =>
+      element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight,
+  );
+  expect(fits).toBe(true);
+  // Enter does not put a line break in it.
+  await title.press('End');
+  await title.press('Enter');
+  await expect(title).toHaveValue(long);
+});
+
+test('on a medium screen a card opens as a sheet with one bar, and the focus goes to its title', async ({
+  page,
+  enter,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await enter(page);
+  const seeded = await seed(page);
+  const card = seeded.cards.second!;
+  await page.goto(board(seeded.project.key));
+  await tile(page, card.key).getByRole('link').click();
+  const sheet = page.getByRole('dialog', { name: card.key });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: card.title })).toBeFocused();
+  const close = sheet.getByRole('button', { name: 'Close' });
+  // Measured once the sheet has slid in.
+  await sheet.evaluate((element) =>
+    Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+  );
+  await expect(close).toHaveCount(1);
+  // The ring of Close, 4 px around it, is inside the sheet.
+  await close.focus();
+  const inside = await close.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const frame = element.closest('[role="dialog"]')!.getBoundingClientRect();
+    return (
+      box.top - 4 >= frame.top &&
+      box.right + 4 <= Math.min(frame.right, window.innerWidth) &&
+      box.bottom + 4 <= frame.bottom
+    );
+  });
+  expect(inside).toBe(true);
 });
 
 test('a title typed as the card is archived elsewhere stays on the screen, says it was not saved, and can be copied', async ({

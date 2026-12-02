@@ -23,6 +23,7 @@ import { holderOfRow, waits } from '@/lib/holders';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
 import { phoneRows, visibleGroups, type BoardContext } from './model';
+import { ShowOlder } from './show-older';
 import { TileBody } from './tile';
 
 /*

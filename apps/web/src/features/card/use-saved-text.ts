@@ -1,4 +1,5 @@
 import type { CardView } from '@turnkeel/protocol';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 export type { SaveState, TextField };
 
@@ -9,6 +10,8 @@ interface Shown {
   state: SaveState;
   dirty: boolean;
 }
+
+const notReady = () => Promise.reject(new Error('The saver has no save yet.'));
 
 /**
  * The save rule for one text, as a hook over `createSaver`: the text the box
