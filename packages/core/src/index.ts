@@ -30,6 +30,58 @@ export {
 export { checkBlockedBy, type BlockedByProblem, type BlockingEdge } from './blocked.js';
 export { can, canReach, type Place } from './can.js';
 export { type Allowed, type Decision, type Denied } from './decision.js';
+export {
+  GATE_BODY_MAX,
+  GATE_FIELD_MAX,
+  GATE_TITLE_MAX,
+  parseGateFiles,
+  holdsCheckChange,
+  weakensGate,
+  type GateFileProblem,
+  type GateFilesResult,
+  type ParsedGate,
+} from './gate-file.js';
+export {
+  assetTurn,
+  changedSinceDecision,
+  gateTurn,
+  heldChangeTurn,
+  listingTurn,
+  sessionTurn,
+  stepTurn,
+  type AssetForTurn,
+  type BuildForTurn,
+  type FeedbackForTurn,
+  type GateForTurn,
+  type ListingForTurn,
+  type SessionForTurn,
+  type StepForTurn,
+} from './items.js';
+export {
+  STALE_AFTER_MS,
+  TURNKEEL_PLUGIN_TOOL_PREFIX,
+  TURNKEEL_TOOL_PREFIX,
+  applyHookEvent,
+  applyReconcile,
+  applyReport,
+  cleanSessionTitle,
+  defaultSessionTitle,
+  dismissed,
+  hookEvents,
+  isStale,
+  linkOfToolCall,
+  missingFromReconcile,
+  needsOfWaitingFor,
+  needsPhrases,
+  reconcileState,
+  sessionGroup,
+  sessionLines,
+  staleStatus,
+  type HookEventName,
+  type HookFields,
+  type SessionChange,
+  type SessionStatus,
+} from './sessions.js';
 export { guards, type Guard } from './guards.js';
 export {
   canReadTurn,
