@@ -27,6 +27,22 @@ import { hasReadScope } from './scopes.js';
 import { principalRef, type Principal } from './principal.js';
 import { sameRef } from './ref.js';
 import { cardLookup, cardTurn, type CardForTurn } from './turn.js';
+import {
+  assetTurn,
+  gateTurn,
+  heldChangeTurn,
+  listingTurn,
+  sessionTurn,
+  stepTurn,
+  type AssetForTurn,
+  type BuildForTurn,
+  type FeedbackForTurn,
+  type GateForTurn,
+  type ListingForTurn,
+  type SessionForTurn,
+  type StepForTurn,
+} from './items.js';
+import type { Action } from './actions.js';
 
 /** What a Card line needs of a card, besides what its turn needs (the table of lines). */
 export interface CardForLine extends CardForTurn {
@@ -68,6 +84,101 @@ export interface SessionLineItem extends SessionForTurn {
   readonly startedAt: string;
   readonly titleIsDefault: boolean;
   readonly linked: { kind: 'card' | 'gate' | 'build'; id: string; key: string } | null;
+}
+
+/** A build and its steps, as Steps lines need them. */
+export interface BuildLineItem {
+  readonly id: string;
+  readonly projectId: string;
+  readonly key: string;
+  readonly title: string;
+  readonly build: BuildForTurn;
+  /**
+   * `changedAt` is when the step was added or last changed. `createdAt` is when it was
+   * added, for the New labels of a person; without it the step counts as added then.
+   */
+  readonly steps: readonly (StepForTurn & {
+    readonly changedAt: string;
+    readonly createdAt?: string;
+  })[];
+  readonly feedback: FeedbackForTurn;
+  /** The build's replies, for what is New for a person. */
+  readonly replies?: readonly {
+    readonly id: string;
+    readonly stepId: string;
+    readonly at: string;
+  }[];
+  /** The viewer's `seenAt` by feature id, for a person (FeatureSeen). */
+  readonly seen?: Readonly<Record<string, string>>;
+}
+
+/** An asset as an Asset line needs it. */
+export interface AssetLineItem extends AssetForTurn {
+  readonly id: string;
+  readonly projectId: string;
+  readonly key: string;
+  readonly title: string;
+  readonly note: string | null;
+  /** The newest `changedAt` of its variants. */
+  readonly changedAt: string;
+  readonly decisionBy: Ref | null;
+  readonly decisionAt: string | null;
+  /**
+   * The agent that decided on the word of `decisionBy`: it pressed,
+   * so the line's who is the agent; `decidedBy` stays the person whose decision it is.
+   */
+  readonly decisionAgentId?: string | null;
+}
+
+/** A post as a Post line needs it. */
+export interface PostLineItem extends PostForTurn {
+  readonly id: string;
+  readonly projectId: string;
+  readonly title: string | null;
+  readonly channel: string;
+  readonly scheduledAt: string | null;
+  readonly plannedAt: string | null;
+  readonly plannedNote: string | null;
+  readonly updatedBy: PrincipalRef;
+  readonly updatedAt: string;
+  readonly approvedBy: Ref | null;
+  readonly approvedAt: string | null;
+  /** The agent that approved it on the word of `approvedBy`: the line's who. */
+  readonly approvedAgentId?: string | null;
+}
+
+/** A gate as a Gate line needs it. */
+export interface GateLineItem extends GateForTurn {
+  readonly id: string;
+  readonly projectId: string;
+  readonly key: string;
+  readonly title: string;
+  readonly area: string;
+  readonly pass: 'human' | 'agent' | 'check';
+  readonly due: string | null;
+  readonly byHand: boolean;
+  readonly stateBy: PrincipalRef | null;
+  readonly stateAt: string | null;
+  readonly held: {
+    pass?: 'human' | 'agent' | 'check';
+    remove: boolean;
+    by: PrincipalRef;
+    at: string;
+  } | null;
+  readonly sourceFile: string;
+  readonly createdAt: string;
+}
+
+/** A listing as a Listing line needs it: one line for all its rows not marked done. */
+export interface ListingLineItem extends ListingForTurn {
+  readonly id: string;
+  readonly projectId: string;
+  readonly key: string;
+  readonly title: string;
+  readonly store: ListingStore;
+  /** The sync that last changed it, or whoever last ticked a row. */
+  readonly updatedBy: PrincipalRef;
+  readonly updatedAt: string;
 }
 
 export interface TurnLinesInput {
@@ -464,6 +575,353 @@ export function pageOfLines(
   if (rest.length > options.limit && last)
     return { lines: page, nextAfter: encodeCursor(placeOf(last, list)) };
   return { lines: page };
+}
+
+// --- Sessions, builds, gates and assets --------------------------------------------
+
+interface KindContext {
+  readonly viewer: Principal;
+  readonly viewerRef: Ref;
+  readonly workspaceId: string;
+  readonly mine: TurnLine[];
+  readonly others: TurnLine[];
+  readonly reads: Map<string, boolean>;
+}
+
+/** `can` for a plain resource of a project, or of the workspace when `projectId` is null, asked once. */
+function allowedOnce(
+  reads: Map<string, boolean>,
+  viewer: Principal,
+  action: Action,
+  workspaceId: string,
+  projectId: string | null,
+): boolean {
+  const key = `${action} ${projectId ?? '-'}`;
+  let answer = reads.get(key);
+  if (answer === undefined) {
+    // An action that names a person's notes is asked of everyone's notes.
+    answer = can(viewer, action as 'card.read', { workspaceId, projectId }).allowed;
+    reads.set(key, answer);
+  }
+  return answer;
+}
+
+function may(context: KindContext, action: Action, projectId: string | null): boolean {
+  return allowedOnce(context.reads, context.viewer, action, context.workspaceId, projectId);
+}
+
+/** Puts a line in the list it belongs to: the viewer's, or the other list under its group. */
+function place(
+  context: KindContext,
+  line: TurnLine,
+  projectId: string | null,
+  canDo: (action: string) => boolean,
+) {
+  if (waitsOnViewer(line.turn, context.viewerRef, canDo)) {
+    context.mine.push(line);
+    return;
+  }
+  if (!may(context, 'people.read', projectId)) return;
+  const group = othersGroupOf(null, line.turn, context.viewerRef);
+  if (group) context.others.push({ ...line, group });
+}
+
+/** A Session line: read under `session.read`, which no agent token has. */
+function sessionLine(context: KindContext, session: SessionLineItem): void {
+  if (!may(context, 'session.read', session.projectId)) return;
+  const turn = sessionTurn(session);
+  if (turn.reason === 'none') return;
+  const line: TurnLine = {
+    kind: 'session',
+    tab: tabOfKind.session,
+    projectId: session.projectId,
+    ref: { id: session.id },
+    turn,
+    count: 1,
+    title: session.title,
+    from: { kind: 'agent', id: session.agentId },
+    at: session.lastEventAt,
+    context: {
+      state: session.state,
+      needs: session.needs,
+      line: session.line,
+      tool: session.tool,
+      startedAt: session.startedAt,
+      titleIsDefault: session.titleIsDefault,
+      linked: session.linked,
+    },
+  };
+  place(context, line, session.projectId, () => false);
+}
+
+const later = (a: string, b: string) => (time(a) >= time(b) ? a : b);
+
+/**
+ * The Steps lines of one build: one line per build and holder, standing for
+ * that holder's steps. The viewer's line is about testing when a step waits for them to
+ * test, else about feedback. A line about feedback, or about another person's steps,
+ * needs `step.notes.read`.
+ */
+function stepsLines(context: KindContext, item: BuildLineItem): void {
+  if (!may(context, 'build.read', item.projectId)) return;
+  const readsNotes = may(context, 'step.notes.read', item.projectId);
+  const live = item.steps.filter((step) => step.removedAt === null);
+  const byHolder = new Map<string, { ref: Ref; test: number; feedback: number }>();
+  for (const step of live) {
+    const turn = stepTurn(item.build, step, item.feedback);
+    if (turn.holder === null || turn.reason === 'none') continue;
+    const holders = Array.isArray(turn.holder)
+      ? turn.holder
+      : 'can' in turn.holder
+        ? []
+        : [turn.holder];
+    for (const ref of holders) {
+      const key = `${ref.kind}:${ref.id.toLowerCase()}`;
+      const entry = byHolder.get(key) ?? { ref, test: 0, feedback: 0 };
+      if (turn.reason === 'test') entry.test += 1;
+      else entry.feedback += 1;
+      byHolder.set(key, entry);
+    }
+  }
+  const viewerId = context.viewerRef.id.toLowerCase();
+  // The viewer's done marks, an agent's on their word included, as `stepTurn` counts them.
+  const done = live.filter((step) =>
+    item.feedback.marks.some(
+      (mark) =>
+        mark.done &&
+        mark.userId.toLowerCase() === viewerId &&
+        ((mark.stepId !== null && mark.stepId === step.id) ||
+          (mark.featureId !== null && mark.featureId === step.featureId)),
+    ),
+  ).length;
+  const newestStep = live.reduce<string | null>(
+    (newest, step) => (newest === null ? step.changedAt : later(newest, step.changedAt)),
+    null,
+  );
+  // Who wrote it: the person, or the agent that wrote it on their word (testing:mark),
+  // which the line names, never the person as if it were their own.
+  const writer = (entry: { userId: string; agentId?: string | null }): Ref =>
+    entry.agentId === undefined || entry.agentId === null
+      ? { kind: 'user', id: entry.userId }
+      : { kind: 'agent', id: entry.agentId };
+  const newestFeedback = [
+    ...item.feedback.notes.map((note) => ({
+      at: new Date(note.at).toISOString(),
+      by: writer(note),
+    })),
+    ...item.feedback.marks.map((mark) => ({
+      at: new Date(mark.at).toISOString(),
+      by: writer(mark),
+    })),
+  ].sort((a, b) => time(b.at) - time(a.at))[0];
+  // How many replies and changed or new steps are New for the viewer.
+  const newForYou =
+    context.viewer.kind === 'user'
+      ? newForPerson({
+          steps: item.steps.map((step) => ({
+            id: step.id,
+            featureId: step.featureId,
+            createdAt: step.createdAt ?? step.changedAt,
+            changedAt: step.changedAt,
+            removedAt: step.removedAt,
+          })),
+          replies: readableReplies(
+            context.viewer,
+            { workspaceId: context.workspaceId, projectId: item.projectId },
+            item.replies ?? [],
+            item.feedback.notes,
+          ),
+          seen: item.seen ?? {},
+        }).total
+      : 0;
+
+  for (const { ref, test, feedback } of byHolder.values()) {
+    const reason = test > 0 ? 'test' : 'feedback';
+    if (reason === 'feedback' && !readsNotes) continue;
+    const isViewer = sameRef(ref, context.viewerRef);
+    if (!isViewer && !readsNotes) continue;
+    const poster = item.build.postedBy;
+    const from: LineFrom =
+      reason === 'test' || newestFeedback === undefined
+        ? // Who posted is named by kind alone to a viewer who reads only their own notes,
+          // unless it is them, as the build's answers name it.
+          readsNotes || sameRef(poster, context.viewerRef)
+          ? poster
+          : { kind: poster.kind }
+        : newestFeedback.by;
+    const at =
+      reason === 'test' || newestFeedback === undefined
+        ? (newestStep ?? new Date(0).toISOString())
+        : newestFeedback.at;
+    const line: TurnLine = {
+      kind: 'steps',
+      tab: tabOfKind.steps,
+      projectId: item.projectId,
+      ref: { id: item.id, key: item.key },
+      turn: { holder: ref, reason },
+      count: reason === 'test' ? test : feedback,
+      title: item.title,
+      from,
+      at,
+      // How many steps wait for feedback says how much was noted; a viewer who reads only
+      // their own notes (a Tester) learns nothing of it, even on their own line.
+      context: {
+        toTest: test,
+        feedback: readsNotes ? feedback : 0,
+        done,
+        of: live.length,
+        newForYou,
+      },
+    };
+    place(context, line, item.projectId, () => false);
+  }
+}
+
+/** An Asset line, read under `asset.read`. */
+function assetLine(context: KindContext, asset: AssetLineItem): void {
+  if (!may(context, 'asset.read', asset.projectId)) return;
+  const turn = assetTurn(asset);
+  if (turn.reason === 'none') return;
+  const changes = turn.reason === 'changes';
+  const line: TurnLine = {
+    kind: 'asset',
+    tab: tabOfKind.asset,
+    projectId: asset.projectId,
+    ref: { id: asset.id, key: asset.key },
+    turn,
+    count: 1,
+    title: asset.title,
+    from:
+      changes && asset.decisionBy !== null
+        ? asset.decisionAgentId
+          ? { kind: 'agent', id: asset.decisionAgentId }
+          : asset.decisionBy
+        : asset.proposedBy,
+    at: changes && asset.decisionAt !== null ? asset.decisionAt : asset.changedAt,
+    context: {
+      status: changes ? 'changes' : 'waiting',
+      decidedBy: asset.decisionBy,
+      decision: asset.decision?.status ?? null,
+      note: asset.note,
+    },
+  };
+  place(context, line, asset.projectId, (action) =>
+    may(context, action as Action, asset.projectId),
+  );
+}
+
+/**
+ * A Post line, read under `post.read`. Its title is the post's title,
+ * or its channel. Who and when: `updatedBy` and `updatedAt` while it needs an OK; who
+ * approved it and when while it waits for Mark posted; the system and `updatedAt` once
+ * it failed.
+ */
+function postLine(context: KindContext, post: PostLineItem): void {
+  if (!may(context, 'post.read', post.projectId)) return;
+  const turn = postTurn(post);
+  if (turn.reason === 'none') return;
+  const approved =
+    (turn.reason === 'send' || turn.reason === 'schedule') && post.approvedBy !== null;
+  const from: LineFrom =
+    turn.reason === 'retry'
+      ? { kind: 'system' }
+      : approved && post.approvedBy !== null
+        ? post.approvedAgentId
+          ? { kind: 'agent', id: post.approvedAgentId }
+          : post.approvedBy
+        : principalAsFrom(post.updatedBy);
+  const at = approved && post.approvedAt !== null ? post.approvedAt : post.updatedAt;
+  const line: TurnLine = {
+    kind: 'post',
+    tab: tabOfKind.post,
+    projectId: post.projectId,
+    ref: { id: post.id },
+    turn,
+    count: 1,
+    title: post.title ?? post.channel,
+    from,
+    at,
+    context: {
+      status: post.status,
+      channel: post.channel,
+      scheduledAt: post.scheduledAt,
+      plannedAt: post.plannedAt,
+      plannedNote: post.plannedNote,
+      ask: postAsk(turn),
+    },
+  };
+  place(context, line, post.projectId, (action) => may(context, action as Action, post.projectId));
+}
+
+/**
+ * A Gate line, read under `gate.read`. A gate and its held change are one
+ * line, which waits on the viewer when either turn does.
+ */
+function gateLine(context: KindContext, gate: GateLineItem): void {
+  if (!may(context, 'gate.read', gate.projectId)) return;
+  const own = gateTurn(gate);
+  const held = heldChangeTurn(gate);
+  const confirms = may(context, 'gate.confirm_change', gate.projectId);
+  const turn = held.reason === 'confirm' && confirms ? held : own.reason !== 'none' ? own : held;
+  if (turn.reason === 'none') return;
+  const from: LineFrom =
+    gate.held !== null
+      ? principalAsFrom(gate.held.by)
+      : gate.stateBy !== null
+        ? principalAsFrom(gate.stateBy)
+        : { kind: 'file', path: gate.sourceFile };
+  const at = gate.held?.at ?? gate.stateAt ?? gate.createdAt;
+  const line: TurnLine = {
+    kind: 'gate',
+    tab: tabOfKind.gate,
+    projectId: gate.projectId,
+    ref: { id: gate.id, key: gate.key },
+    turn,
+    count: 1,
+    title: gate.title,
+    from,
+    at,
+    context: {
+      state: gate.state,
+      area: gate.area,
+      pass: gate.pass,
+      due: gate.due,
+      byHand: gate.byHand,
+      heldChange:
+        gate.held === null
+          ? null
+          : {
+              ...(gate.held.pass === undefined ? {} : { pass: gate.held.pass }),
+              remove: gate.held.remove,
+            },
+    },
+  };
+  place(context, line, gate.projectId, (action) => may(context, action as Action, gate.projectId));
+}
+
+/**
+ * A Listing line, read under `listing.read`: one line per listing with rows not
+ * marked done, standing for all of them. It waits on anyone who may mark rows.
+ */
+function listingLine(context: KindContext, listing: ListingLineItem): void {
+  if (!may(context, 'listing.read', listing.projectId)) return;
+  const turn = listingTurn(listing);
+  if (turn.reason === 'none') return;
+  const line: TurnLine = {
+    kind: 'listing',
+    tab: tabOfKind.listing,
+    projectId: listing.projectId,
+    ref: { id: listing.id, key: listing.key },
+    turn,
+    count: listing.left,
+    title: listing.title,
+    from: principalAsFrom(listing.updatedBy),
+    at: listing.updatedAt,
+    context: { store: listing.store },
+  };
+  place(context, line, listing.projectId, (action) =>
+    may(context, action as Action, listing.projectId),
+  );
 }
 
 function principalAsFrom(ref: PrincipalRef): LineFrom {
