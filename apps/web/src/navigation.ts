@@ -26,6 +26,49 @@ export interface ViewItem extends NavItem {
   id: ViewId;
 }
 
+const turnView: ViewItem = {
+  id: 'turn',
+  label: nav.yourTurn,
+  to: '/w/$ws/turn',
+  visible: (abilities) => abilities.readSomeCards,
+  icon: ListChecksIcon,
+};
+const boardView: ViewItem = {
+  id: 'board',
+  label: nav.board,
+  to: '/w/$ws/board',
+  visible: (abilities) => abilities.readSomeCards,
+  icon: SquareKanbanIcon,
+};
+
+/**
+ * The pages of Reference, which is no tab: the workspace menu opens it, and its own page
+ * lists the three.
+ */
+export const referencePages: readonly ViewItem[] = [
+  {
+    id: 'decisions',
+    label: nav.decisions,
+    to: '/w/$ws/reference/decisions',
+    visible: (abilities) => abilities.readSomeDecisions,
+    icon: ScaleIcon,
+  },
+  {
+    id: 'docs',
+    label: nav.docs,
+    to: '/w/$ws/reference/docs',
+    visible: (abilities) => abilities.readSomeDocs,
+    icon: BookOpenIcon,
+  },
+  {
+    id: 'links',
+    label: nav.links,
+    to: '/w/$ws/reference/links',
+    visible: (abilities) => abilities.readSomeLinks,
+    icon: LinkIcon,
+  },
+];
+
 const someView = (views: readonly ViewItem[]) => (abilities: WorkspaceAbilities) =>
   views.some((view) => view.visible(abilities));
 

@@ -59,9 +59,19 @@ const AppWWsActivityRoute = AppWWsActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => AppWWsRoute,
 } as any)
+const AppWWsBoardRoute = AppWWsBoardRouteImport.update({
+  id: '/board',
+  path: '/board',
+  getParentRoute: () => AppWWsRoute,
+} as any)
 const AppWWsSettingsRoute = AppWWsSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppWWsRoute,
+} as any)
+const AppWWsTurnRoute = AppWWsTurnRouteImport.update({
+  id: '/turn',
+  path: '/turn',
   getParentRoute: () => AppWWsRoute,
 } as any)
 const AppWWsSettingsIndexRoute = AppWWsSettingsIndexRouteImport.update({

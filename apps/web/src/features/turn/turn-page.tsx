@@ -142,6 +142,15 @@ export function TurnPage() {
   const listRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusPane = useRef(false);
+  const paneRef = useRef<HTMLElement>(null);
+  // Focus moves to the item's title in the pane when a line is opened, and to the pane,
+  // which is busy, while the item loads. The title appears late, so it
+  // takes the focus itself when it mounts.
+  const paneTitleRef = useCallback((node: HTMLHeadingElement | null) => {
+    if (!node || !focusPane.current) return;
+    focusPane.current = false;
+    node.focus({ preventScroll: true });
+  }, []);
   const titleId = useId();
 
   // However the item or the step closes, by Close, Escape or the browser's Back, focus
