@@ -736,6 +736,728 @@ export const statusLines = pgTable(
   ],
 );
 
+// --- Sessions, files, builds, gates, assets, decisions --------------------------------
+
+const refKindList = sql.raw(`'user', 'agent', 'party'`);
+
+/**
+ * An agent session. It holds a title, a state and fixed phrases, and never
+ * prompts, tool input, tool output or transcript text. The row is made on the first
+ * report seen for `(agent, external id)`.
+ */
+export const agentSessions = pgTable(
+  'agent_sessions',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id),
+    projectId: uuid('project_id').references(() => projects.id),
+    tool: text('tool').$type<AgentKind>().notNull(),
+    externalId: text('external_id').notNull(),
+    title: text('title').notNull(),
+    state: text('state').$type<SessionState>().notNull(),
+    line: text('line').notNull(),
+    needsKind: text('needs_kind').$type<NeedsKind>(),
+    lastEventAt: at('last_event_at').notNull(),
+    startedAt: at('started_at').notNull(),
+    endedAt: at('ended_at'),
+    openToolCalls: integer('open_tool_calls').notNull().default(0),
+    pr: jsonb('pr').$type<{
+      url: string;
+      number: number;
+      ci?: 'passing' | 'failing' | 'running';
+    }>(),
+    cardId: uuid('card_id'),
+    gateId: uuid('gate_id'),
+    buildId: uuid('build_id'),
+    /** True when the title came from the agent (a hook's session_title, a report or reconcile). */
+    titleSet: boolean('title_set').notNull().default(false),
+    /** The token whose request made the session, for the limit of new sessions a minute. */
+    createdByTokenId: uuid('created_by_token_id'),
+    ...audit(),
+  },
+  (table) => [
+    index('agent_sessions_token_created_idx').on(
+      table.workspaceId,
+      table.createdByTokenId,
+      table.createdAt,
+    ),
+    uniqueIndex('agent_sessions_agent_external_key').on(
+      table.workspaceId,
+      table.agentId,
+      table.externalId,
+    ),
+    index('agent_sessions_workspace_last_idx').on(table.workspaceId, table.lastEventAt.desc()),
+    foreignKey({
+      name: 'agent_sessions_workspace_agent_fk',
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      'agent_sessions_state_check',
+      sql`${table.state} in ('working', 'needs_you', 'idle', 'done', 'failed', 'stale', 'dismissed')`,
+    ),
+    check(
+      'agent_sessions_needs_check',
+      sql`(${table.state} = 'needs_you') = (${table.needsKind} is not null)`,
+    ),
+    check('agent_sessions_open_calls_check', sql`${table.openToolCalls} >= 0`),
+  ],
+);
+
+/**
+ * A file: its bytes are in the object store, or in a folder in local mode,
+ * under `storage_key`. It never changes once `ready_at` is set.
+ */
+export const files = pgTable(
+  'files',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    storageKey: text('storage_key').notNull(),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    bytes: bigint('bytes', { mode: 'number' }).notNull(),
+    sha256: text('sha256').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    purpose: text('purpose').$type<FilePurpose>().notNull(),
+    uploadedByKind: text('uploaded_by_kind').$type<PrincipalKind>().notNull(),
+    uploadedById: uuid('uploaded_by_id').notNull(),
+    /** The token an agent declared it with: an upload is completed with the same token. */
+    uploadedWithToken: uuid('uploaded_with_token'),
+    /**
+     * A receipt an agent uploads with money:write: the person on whose word, and their
+     * words as it quoted them. Null for anything else.
+     */
+    onWordOfId: uuid('on_word_of_id').references(() => user.id),
+    quote: text('quote'),
+    readyAt: at('ready_at'),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('files_storage_key_key').on(table.storageKey),
+    uniqueIndex('files_workspace_id_id_key').on(table.workspaceId, table.id),
+    index('files_unready_idx')
+      .on(table.createdAt)
+      .where(sql`${table.readyAt} is null`),
+    check(
+      'files_purpose_check',
+      sql`${table.purpose} in ('step_run', 'asset_variant', 'gate_evidence', 'doc_image', 'listing_file', 'post_media', 'receipt')`,
+    ),
+    check('files_bytes_check', sql`${table.bytes} >= 0`),
+    // A word goes only with a receipt an agent uploaded, and a quote only with a word.
+    check(
+      'files_on_word_check',
+      sql`${table.onWordOfId} is null or (${table.purpose} = 'receipt' and ${table.uploadedByKind} = 'agent')`,
+    ),
+    check('files_quote_check', sql`${table.quote} is null or ${table.onWordOfId} is not null`),
+  ],
+);
+
+/** A build with its test run. `testers` holds user ids. */
+export const builds = pgTable(
+  'builds',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    key: text('key').notNull(),
+    title: text('title').notNull(),
+    note: text('note'),
+    platform: text('platform').$type<BuildPlatform>().notNull(),
+    version: text('version'),
+    testers: uuid('testers')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    postedByKind: text('posted_by_kind').$type<RefKind>().notNull(),
+    postedById: uuid('posted_by_id').notNull(),
+    textBy: text('text_by').$type<AuthorMarker>().notNull(),
+    sourceFile: text('source_file'),
+    agentReadAt: at('agent_read_at'),
+    archivedAt: at('archived_at'),
+    /** Its milestone, of its project. */
+    milestoneId: uuid('milestone_id'),
+    ...audit(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'builds_project_milestone_fk',
+      columns: [table.workspaceId, table.projectId, table.milestoneId],
+      foreignColumns: [milestones.workspaceId, milestones.projectId, milestones.id],
+    }),
+    uniqueIndex('builds_project_key_lower_key').on(table.projectId, sql`lower(${table.key})`),
+    uniqueIndex('builds_workspace_id_id_key').on(table.workspaceId, table.id),
+    foreignKey({
+      name: 'builds_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check(
+      'builds_platform_check',
+      sql`${table.platform} in ('ios', 'android', 'web', 'extension', 'other')`,
+    ),
+    check('builds_posted_by_kind_check', sql`${table.postedByKind} in (${refKindList})`),
+    check('builds_text_by_check', sql`${table.textBy} in ('user', 'outside', 'agent', 'system')`),
+  ],
+);
+
+/** A feature of a build. */
+export const features = pgTable(
+  'features',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    buildId: uuid('build_id')
+      .notNull()
+      .references(() => builds.id),
+    key: text('key').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary'),
+    order: integer('order').notNull(),
+    /**
+     * The person who added the feature in Testing as a scenario; null for
+     * a feature that came with a post of the build. A later post that leaves it out keeps it.
+     */
+    addedById: uuid('added_by_id').references(() => user.id),
+    /** False when the person who added it tests it, instead of the build's testers. */
+    askTesters: boolean('ask_testers').notNull().default(true),
+    /** The platform the scenario is for, when it is not the build's own. */
+    platform: text('platform').$type<BuildPlatform>(),
+  },
+  (table) => [
+    uniqueIndex('features_build_key_lower_key').on(table.buildId, sql`lower(${table.key})`),
+    check(
+      'features_platform_check',
+      sql`${table.platform} is null or ${table.platform} in ('ios', 'android', 'web', 'extension', 'other')`,
+    ),
+    // Only a scenario a person added may be asked of them instead of the testers.
+    check('features_ask_testers_check', sql`${table.askTesters} or ${table.addedById} is not null`),
+  ],
+);
+
+/** A step of a feature. `key` stays when the text changes; a step left out is marked removed. */
+export const steps = pgTable(
+  'steps',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    buildId: uuid('build_id')
+      .notNull()
+      .references(() => builds.id),
+    featureId: uuid('feature_id')
+      .notNull()
+      .references(() => features.id),
+    key: text('key').notNull(),
+    n: integer('n').notNull(),
+    text: text('text').notNull(),
+    expect: text('expect'),
+    createdAt: at('created_at').notNull(),
+    changedAt: at('changed_at'),
+    removedAt: at('removed_at'),
+    agentRun: jsonb('agent_run').$type<{
+      result: 'pass' | 'fail';
+      note: string | null;
+      fileIds: string[];
+      at: string;
+      by: { kind: RefKind; id: string };
+    }>(),
+  },
+  (table) => [
+    uniqueIndex('steps_feature_key_lower_key').on(table.featureId, sql`lower(${table.key})`),
+    index('steps_build_idx').on(table.buildId),
+  ],
+);
+
+/** One person's note on a step, saved as they type. */
+export const stepNotes = pgTable(
+  'step_notes',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    buildId: uuid('build_id')
+      .notNull()
+      .references(() => builds.id),
+    stepId: uuid('step_id')
+      .notNull()
+      .references(() => steps.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    text: text('text').notNull(),
+    rev: integer('rev').notNull().default(1),
+    at: at('at').notNull(),
+    /**
+     * The agent that wrote the note on the word of `user_id`, with testing:mark, and the
+     * words it quoted. Null when the person wrote it.
+     */
+    agentId: uuid('agent_id').references(() => agents.id),
+    quote: text('quote'),
+  },
+  (table) => [
+    uniqueIndex('step_notes_step_user_key').on(table.stepId, table.userId),
+    index('step_notes_build_idx').on(table.buildId),
+    check('step_notes_quote_check', sql`${table.quote} is null or ${table.agentId} is not null`),
+  ],
+);
+
+/** A person's done mark on a step or on a whole feature. */
+export const stepMarks = pgTable(
+  'step_marks',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    buildId: uuid('build_id')
+      .notNull()
+      .references(() => builds.id),
+    stepId: uuid('step_id').references(() => steps.id),
+    featureId: uuid('feature_id').references(() => features.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    done: boolean('done').notNull(),
+    at: at('at').notNull(),
+    /**
+     * The agent that set the mark on the word of `user_id`, with testing:mark, and the
+     * words it quoted. Null when the person set it.
+     */
+    agentId: uuid('agent_id').references(() => agents.id),
+    quote: text('quote'),
+  },
+  (table) => [
+    check('step_marks_quote_check', sql`${table.quote} is null or ${table.agentId} is not null`),
+    uniqueIndex('step_marks_step_user_key')
+      .on(table.stepId, table.userId)
+      .where(sql`${table.stepId} is not null`),
+    uniqueIndex('step_marks_feature_user_key')
+      .on(table.featureId, table.userId)
+      .where(sql`${table.featureId} is not null`),
+    index('step_marks_build_idx').on(table.buildId),
+    check(
+      'step_marks_one_target_check',
+      sql`(${table.stepId} is null) <> (${table.featureId} is null)`,
+    ),
+  ],
+);
+
+/** A reply under a step, by an agent or a member. */
+export const stepReplies = pgTable(
+  'step_replies',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    buildId: uuid('build_id')
+      .notNull()
+      .references(() => builds.id),
+    stepId: uuid('step_id')
+      .notNull()
+      .references(() => steps.id),
+    byKind: text('by_kind').$type<RefKind>().notNull(),
+    byId: uuid('by_id').notNull(),
+    text: text('text').notNull(),
+    at: at('at').notNull(),
+    sourceKind: text('source_kind'),
+    sourceRef: text('source_ref'),
+  },
+  (table) => [index('step_replies_step_idx').on(table.stepId, table.at)],
+);
+
+/** When a person last opened a feature: view state, with no event. */
+export const featureSeen = pgTable(
+  'feature_seen',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    featureId: uuid('feature_id')
+      .notNull()
+      .references(() => features.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    seenAt: at('seen_at').notNull(),
+  },
+  (table) => [uniqueIndex('feature_seen_feature_user_key').on(table.featureId, table.userId)],
+);
+
+/**
+ * A gate, defined in the product's repository and synced. Its state is kept by
+ * `key`; a gate that leaves the files is marked removed, never deleted.
+ */
+export const gates = pgTable(
+  'gates',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    key: text('key').notNull(),
+    set: text('set').$type<'launch'>().notNull().default('launch'),
+    area: text('area').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    order: integer('order').notNull(),
+    waitsOnKind: text('waits_on_kind').$type<RefKind>().notNull(),
+    waitsOnId: uuid('waits_on_id').notNull(),
+    pass: text('pass').$type<GatePassValue>().notNull(),
+    check: jsonb('check').$type<GateCheck>(),
+    due: date('due', { mode: 'string' }),
+    byHand: boolean('by_hand').notNull().default(false),
+    where: text('where'),
+    link: text('link'),
+    state: text('state').$type<GateState>().notNull().default('open'),
+    stateAt: at('state_at'),
+    stateByKind: text('state_by_kind').$type<PrincipalKind>(),
+    stateById: uuid('state_by_id'),
+    /**
+     * The agent that set the state on the word of the person in `state_by`, with
+     * gates:pass, and the words it quoted.
+     */
+    stateAgentId: uuid('state_agent_id').references(() => agents.id),
+    stateQuote: text('state_quote'),
+    heldChange: jsonb('held_change').$type<HeldChange>(),
+    changedSincePassedAt: at('changed_since_passed_at'),
+    sourceFile: text('source_file').notNull(),
+    removedAt: at('removed_at'),
+    /** From the file's `milestone`. */
+    milestoneId: uuid('milestone_id'),
+    ...audit(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'gates_project_milestone_fk',
+      columns: [table.workspaceId, table.projectId, table.milestoneId],
+      foreignColumns: [milestones.workspaceId, milestones.projectId, milestones.id],
+    }),
+    uniqueIndex('gates_project_key_lower_key').on(table.projectId, sql`lower(${table.key})`),
+    uniqueIndex('gates_workspace_id_id_key').on(table.workspaceId, table.id),
+    foreignKey({
+      name: 'gates_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check('gates_pass_check', sql`${table.pass} in ('human', 'agent', 'check')`),
+    check(
+      'gates_state_agent_check',
+      sql`${table.stateAgentId} is null or ${table.stateByKind} = 'user'`,
+    ),
+    check(
+      'gates_state_quote_check',
+      sql`${table.stateQuote} is null or ${table.stateAgentId} is not null`,
+    ),
+    check('gates_state_check', sql`${table.state} in ('open', 'passed', 'failed', 'na')`),
+    check('gates_waits_on_kind_check', sql`${table.waitsOnKind} in (${refKindList})`),
+    // Only a gate with pass: check names a check.
+    check('gates_check_check', sql`(${table.pass} = 'check') = (${table.check} is not null)`),
+  ],
+);
+
+/** A gate's evidence: appended, never edited (`0008_gate_evidence_append_only`). */
+/**
+ * The text of each gate file as the last sync sent it: what a gate made or edited in the
+ * app is written into, and the SHA-256
+ * a pending file change is based on. A file that leaves the repository leaves this table.
+ */
+export const gateFiles = pgTable(
+  'gate_files',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id').notNull(),
+    path: text('path').notNull(),
+    text: text('text').notNull(),
+    sha256: text('sha256').notNull(),
+    syncedAt: at('synced_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'gate_files_pkey', columns: [table.projectId, table.path] }),
+    index('gate_files_workspace_project_idx').on(table.workspaceId, table.projectId),
+    foreignKey({
+      name: 'gate_files_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+  ],
+);
+
+export const gateEvidence = pgTable(
+  'gate_evidence',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    gateId: uuid('gate_id')
+      .notNull()
+      .references(() => gates.id),
+    at: at('at').notNull(),
+    byKind: text('by_kind').$type<PrincipalKind>().notNull(),
+    byId: uuid('by_id').notNull(),
+    text: text('text').notNull(),
+    url: text('url'),
+    fileId: uuid('file_id').references(() => files.id),
+    result: text('result').$type<'pass' | 'fail'>(),
+  },
+  (table) => [index('gate_evidence_gate_idx').on(table.gateId, table.at)],
+);
+
+/** A group of assets. */
+export const assetGroups = pgTable(
+  'asset_groups',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    key: text('key').notNull(),
+    title: text('title').notNull(),
+    intro: text('intro'),
+    order: integer('order').notNull().default(0),
+    hidden: boolean('hidden').notNull().default(false),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('asset_groups_project_key_lower_key').on(table.projectId, sql`lower(${table.key})`),
+  ],
+);
+
+/** Something to approve. Archived only by a person. */
+export const assets = pgTable(
+  'assets',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    key: text('key').notNull(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => assetGroups.id),
+    title: text('title').notNull(),
+    kind: text('kind').$type<AssetKind>().notNull(),
+    note: text('note'),
+    flags: text('flags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    order: integer('order').notNull().default(0),
+    proposedByKind: text('proposed_by_kind').$type<RefKind>().notNull(),
+    proposedById: uuid('proposed_by_id').notNull(),
+    textBy: text('text_by').$type<AuthorMarker>().notNull(),
+    archivedAt: at('archived_at'),
+    /**
+     * The highest version any variant of the asset has had. A new content takes the next
+     * one, so a version number is never given twice, even to a locale removed and added
+     * again.
+     */
+    lastVersion: integer('last_version').notNull().default(0),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('assets_project_key_lower_key').on(table.projectId, sql`lower(${table.key})`),
+    // The target of a post's key to its asset, so the asset is in the post's own project.
+    uniqueIndex('assets_workspace_project_id_key').on(table.workspaceId, table.projectId, table.id),
+    check('assets_kind_check', sql`${table.kind} in ('image', 'video', 'text')`),
+    check('assets_text_by_check', sql`${table.textBy} in ('user', 'outside', 'agent', 'system')`),
+  ],
+);
+
+/** One locale of an asset. `version` goes up when the content changes. */
+export const assetVariants = pgTable(
+  'asset_variants',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    assetId: uuid('asset_id')
+      .notNull()
+      .references(() => assets.id),
+    locale: text('locale').notNull(),
+    fileId: uuid('file_id').references(() => files.id),
+    text: text('text'),
+    posterFileId: uuid('poster_file_id').references(() => files.id),
+    width: integer('width'),
+    height: integer('height'),
+    bytes: bigint('bytes', { mode: 'number' }),
+    sha256: text('sha256').notNull(),
+    version: integer('version').notNull().default(1),
+    changedAt: at('changed_at').notNull(),
+    draft: text('draft').$type<DraftMark>(),
+  },
+  (table) => [
+    uniqueIndex('asset_variants_asset_locale_lower_key').on(
+      table.assetId,
+      sql`lower(${table.locale})`,
+    ),
+    check(
+      'asset_variants_content_check',
+      sql`(${table.fileId} is null) <> (${table.text} is null)`,
+    ),
+  ],
+);
+
+/** The one shared decision on an asset. Earlier decisions are in the event log. */
+export const assetDecisions = pgTable(
+  'asset_decisions',
+  {
+    assetId: uuid('asset_id')
+      .primaryKey()
+      .references(() => assets.id),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    status: text('status').$type<AssetDecisionStatus>().notNull(),
+    byKind: text('by_kind').$type<RefKind>().notNull(),
+    byId: uuid('by_id').notNull(),
+    at: at('at').notNull(),
+    versions: jsonb('versions').$type<Record<string, number>>().notNull(),
+    /**
+     * Each locale's content hash at that moment: the sha256 of a text's UTF-8, or the file's.
+     * R21 compares these and the set of locales, never the versions.
+     */
+    hashes: jsonb('hashes')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    /**
+     * The agent that decided on the word of the person in `by`, with assets:decide, and the
+     * words it quoted. Null when the person decided themselves.
+     */
+    agentId: uuid('agent_id').references(() => agents.id),
+    quote: text('quote'),
+  },
+  (table) => [
+    check('asset_decisions_agent_check', sql`${table.agentId} is null or ${table.byKind} = 'user'`),
+    check(
+      'asset_decisions_quote_check',
+      sql`${table.quote} is null or ${table.agentId} is not null`,
+    ),
+  ],
+);
+
+/** A reviewer's note on an asset, one per person. */
+export const assetNotes = pgTable(
+  'asset_notes',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    assetId: uuid('asset_id')
+      .notNull()
+      .references(() => assets.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    text: text('text').notNull(),
+    rev: integer('rev').notNull().default(1),
+    at: at('at').notNull(),
+    /** As on a step's note: the agent that wrote it on the person's word. */
+    agentId: uuid('agent_id').references(() => agents.id),
+    quote: text('quote'),
+  },
+  (table) => [
+    uniqueIndex('asset_notes_asset_user_key').on(table.assetId, table.userId),
+    check('asset_notes_quote_check', sql`${table.quote} is null or ${table.agentId} is not null`),
+  ],
+);
+
+/** A decision. Without a project it is the workspace's. */
+export const decisions = pgTable(
+  'decisions',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id').references(() => projects.id),
+    title: text('title').notNull(),
+    words: text('words').notNull(),
+    decidedByKind: text('decided_by_kind').$type<RefKind>(),
+    decidedById: uuid('decided_by_id'),
+    decidedOn: date('decided_on', { mode: 'string' }),
+    status: text('status').$type<DecisionStatus>().notNull(),
+    statusByKind: text('status_by_kind').$type<PrincipalKind>(),
+    statusById: uuid('status_by_id'),
+    statusAt: at('status_at'),
+    /**
+     * The person on whose word an agent set the status. Set only
+     * together with an agent's `status_by`, and cleared when a person sets the status.
+     */
+    statusOnWordOfId: uuid('status_on_word_of_id'),
+    /** What that person said, as the agent quoted it. Only beside `status_on_word_of_id`. */
+    statusQuote: text('status_quote'),
+    context: text('context'),
+    source: jsonb('source').$type<{ kind: string; ref: string | null; note: string | null }>(),
+    supersedesId: uuid('supersedes_id'),
+    replacedById: uuid('replaced_by_id'),
+    tags: text('tags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    recordedByKind: text('recorded_by_kind').$type<PrincipalKind>().notNull(),
+    recordedById: uuid('recorded_by_id').notNull(),
+    textBy: text('text_by').$type<AuthorMarker>().notNull(),
+    rev: integer('rev').notNull().default(1),
+    ...audit(),
+  },
+  (table) => [
+    index('decisions_workspace_idx').on(table.workspaceId, table.createdAt.desc()),
+    check(
+      'decisions_status_check',
+      sql`${table.status} in ('proposed', 'accepted', 'rejected', 'parked', 'done')`,
+    ),
+    check(
+      'decisions_text_by_check',
+      sql`${table.textBy} in ('user', 'outside', 'agent', 'system')`,
+    ),
+    // R15: a status on a person's word is an agent's, and a quote goes with that word only.
+    check(
+      'decisions_on_word_of_check',
+      sql`${table.statusOnWordOfId} is null or ${table.statusByKind} = 'agent'`,
+    ),
+    check(
+      'decisions_status_quote_check',
+      sql`${table.statusQuote} is null or ${table.statusOnWordOfId} is not null`,
+    ),
+  ],
+);
+
 /** A run of a routine: made by the job, started and finished by its agent. */
 export const routineRuns = pgTable(
   'routine_runs',
