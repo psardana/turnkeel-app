@@ -397,6 +397,26 @@ export const messages = {
     revMismatch: 'This was changed since you read it. Nothing was written; here is what it is now.',
   },
 
+  /** A gate made or edited in the app. */
+  gateFiles: {
+    personOnly:
+      'Only a person makes or edits a gate in the app. An agent edits the gate files in the repository and runs turnkeel sync.',
+    needsSync:
+      'Turnkeel does not have this gate file yet. Run turnkeel sync once in the repository, then try again.',
+    areaFixed:
+      "A gate's area is its file's. To move it to another area, edit the gate files in the repository.",
+    unchanged: 'The gate file already says this. Nothing was changed.',
+    problems: (problems: readonly string[]) =>
+      problems.length === 1
+        ? `The gate cannot be written like this: ${problems[0]}`
+        : `The gate cannot be written like this:\n${problems.join('\n')}`,
+    notPending: 'This file change is not waiting any more.',
+    unusualPath: (path: string) =>
+      `This gate's file, ${path}, is not one turnkeel sync writes: a gate file made in the app sits directly in .turnkeel/gates and its name does not start with a dot. Edit this gate in the repository.`,
+    makeAgainFirst: (titles: readonly string[]) =>
+      `The file changed in the repository since ${titles.length === 1 ? 'a gate was' : 'gates were'} made here, and ${titles.join(', ')} cannot be written into it as it is now. Withdraw the waiting change and make ${titles.length === 1 ? 'it' : 'them'} again first.`,
+  },
+
   local: {
     ownerName: 'Owner',
   },

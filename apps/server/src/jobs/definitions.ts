@@ -1,6 +1,9 @@
 import { deleteExpiredIdempotencyRecords, type Database } from '@turnkeel/db';
 import type { Logger } from '../log.js';
 import { messages } from '../messages.js';
+import { removeUnfinishedUploads } from '../services/files.js';
+import { markStaleSessions } from '../services/sessions.js';
+import type { FileStorage } from '../files/storage.js';
 import type { JobRunner } from './runner.js';
 
 /** Removes the idempotency records that are older than their 24 hours. */
@@ -8,6 +11,12 @@ export const REMOVE_EXPIRED_IDEMPOTENCY_RECORDS = 'idempotency.remove-expired';
 
 /** Marks agent sessions stale that have not reported for 10 minutes. */
 export const MARK_STALE_SESSIONS = 'sessions.mark-stale';
+
+/** Removes uploads that were not completed within 24 hours. */
+export const REMOVE_UNFINISHED_UPLOADS = 'files.remove-unfinished';
+
+/** Closes assistant calls that a stopped server left running for ten minutes. */
+export const CLOSE_INTERRUPTED_CALLS = 'assistant.close-interrupted';
 
 /** Every hour, at seventeen minutes past. */
 const HOURLY = '17 * * * *';

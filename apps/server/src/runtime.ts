@@ -29,6 +29,8 @@ import { claimDataDir, databaseDir } from './local/data-dir.js';
 import { safeError, silentLogger, type Logger } from './log.js';
 import { createMailer, type Mailer } from './mail/mailer.js';
 import { createDeniedLimiter } from './services/denials.js';
+import { createHookRefusals } from './services/sessions.js';
+import { folderStorage, s3Storage, type FileStorage } from './files/storage.js';
 import { messages } from './messages.js';
 
 /** How often a stream sends its comment line. */
