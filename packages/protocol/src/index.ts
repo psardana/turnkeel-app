@@ -341,4 +341,11 @@ export {
   type UpdateWorkspaceRequest,
   type Workspace,
 } from './workspace.js';
+export * from './asset.js';
+export * from './build.js';
+export * from './decision.js';
+export * from './file.js';
+export * from './gate.js';
+export * from './session.js';
+export * from './text.js';
 export * from './routine-words.js';
