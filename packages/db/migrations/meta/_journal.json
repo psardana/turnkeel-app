@@ -57,6 +57,13 @@
       "when": 1794436348297,
       "tag": "0007_sessions_files_builds_gates_assets_decisions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794436348822,
+      "tag": "0008_gate_evidence_append_only",
+      "breakpoints": true
     }
   ]
 }
