@@ -351,6 +351,156 @@ export type ItemKind =
   | 'routine'
   | 'routine_run';
 
+/**
+ * Where the item of a kind with this id is: its workspace and its project (null for a
+ * decision or a session with no project), or null when no item of a workspace that is
+ * not deleted has the id. Like `findCardPlace`, a route asks this before it asks whether
+ * the caller reaches the place.
+ */
+export async function findItemPlace(
+  executor: Executor,
+  kind: ItemKind,
+  id: string,
+): Promise<{ workspaceId: string; projectId: string | null } | null> {
+  const alive = isNull(workspaces.deletedAt);
+  let rows: { workspaceId: string; projectId: string | null }[];
+  switch (kind) {
+    case 'build':
+    case 'gate':
+    case 'listing':
+    case 'connector_install':
+    case 'asset':
+    case 'asset_group':
+    case 'decision':
+    case 'session':
+    case 'file':
+    case 'milestone':
+    case 'label':
+    case 'epic':
+    case 'saved_view':
+    case 'recurrence_rule':
+    case 'time_entry':
+    case 'post':
+    case 'release':
+    case 'inbox_item':
+    case 'price_plan':
+    case 'cost_line':
+    case 'scenario':
+    case 'routine':
+    case 'routine_run': {
+      const table = {
+        build: builds,
+        gate: gates,
+        listing: listings,
+        connector_install: connectorInstalls,
+        asset: assets,
+        asset_group: assetGroups,
+        decision: decisions,
+        session: agentSessions,
+        file: files,
+        milestone: milestones,
+        label: labels,
+        epic: epics,
+        saved_view: savedViews,
+        recurrence_rule: recurrenceRules,
+        time_entry: timeEntries,
+        post: posts,
+        release: releases,
+        inbox_item: inboxItems,
+        price_plan: pricePlans,
+        cost_line: costLines,
+        scenario: scenarios,
+        routine: routines,
+        routine_run: routineRuns,
+      }[kind];
+      rows = await executor
+        .select({ workspaceId: table.workspaceId, projectId: table.projectId })
+        .from(table)
+        .innerJoin(workspaces, eq(workspaces.id, table.workspaceId))
+        .where(and(eq(table.id, id), alive));
+      break;
+    }
+    case 'doc': {
+      rows = await executor
+        .select({ workspaceId: docs.workspaceId, projectId: docs.projectId })
+        .from(docs)
+        .innerJoin(workspaces, eq(workspaces.id, docs.workspaceId))
+        .where(and(eq(docs.id, id), alive));
+      break;
+    }
+    case 'link_group': {
+      rows = await executor
+        .select({ workspaceId: linkGroups.workspaceId, projectId: linkGroups.projectId })
+        .from(linkGroups)
+        .innerJoin(workspaces, eq(workspaces.id, linkGroups.workspaceId))
+        .where(and(eq(linkGroups.id, id), alive));
+      break;
+    }
+    case 'link': {
+      rows = await executor
+        .select({ workspaceId: linkGroups.workspaceId, projectId: linkGroups.projectId })
+        .from(links)
+        .innerJoin(linkGroups, eq(linkGroups.id, links.groupId))
+        .innerJoin(workspaces, eq(workspaces.id, linkGroups.workspaceId))
+        .where(and(eq(links.id, id), alive));
+      break;
+    }
+    case 'checklist_item': {
+      rows = await executor
+        .select({ workspaceId: cards.workspaceId, projectId: cards.projectId })
+        .from(checklistItems)
+        .innerJoin(cards, eq(cards.id, checklistItems.cardId))
+        .innerJoin(workspaces, eq(workspaces.id, cards.workspaceId))
+        .where(and(eq(checklistItems.id, id), alive));
+      break;
+    }
+    case 'feature':
+    case 'step': {
+      const table = kind === 'feature' ? features : steps;
+      rows = await executor
+        .select({ workspaceId: builds.workspaceId, projectId: builds.projectId })
+        .from(table)
+        .innerJoin(builds, eq(builds.id, table.buildId))
+        .innerJoin(workspaces, eq(workspaces.id, builds.workspaceId))
+        .where(and(eq(table.id, id), alive));
+      break;
+    }
+  }
+  return rows[0] ?? null;
+}
+
+/** Uploads that were declared before `before` and never completed, in every workspace. */
+export async function unfinishedUploads(
+  executor: Executor,
+  before: Date,
+): Promise<{ id: string; workspaceId: string; storageKey: string }[]> {
+  return executor
+    .select({ id: files.id, workspaceId: files.workspaceId, storageKey: files.storageKey })
+    .from(files)
+    .where(and(isNull(files.readyAt), lt(files.createdAt, before)));
+}
+
+/** Every workspace that has a working session with no open tool call, silent since `before`
+ * (the stale job). */
+export async function workspacesWithSilentSessions(
+  executor: Executor,
+  before: Date,
+): Promise<string[]> {
+  const rows = await executor
+    .selectDistinct({ workspaceId: agentSessions.workspaceId })
+    .from(agentSessions)
+    .innerJoin(workspaces, eq(workspaces.id, agentSessions.workspaceId))
+    .where(
+      and(
+        eq(agentSessions.state, 'working'),
+        eq(agentSessions.openToolCalls, 0),
+        lt(agentSessions.lastEventAt, before),
+        isNull(workspaces.deletedAt),
+      ),
+    );
+  return rows.map((row) => row.workspaceId);
+}
+
 /** The workspace of the party with this id, or null, as `findCardPlace` does for a card. */
 export async function findPartyWorkspace(executor: Executor, id: string): Promise<string | null> {
   const rows = await executor

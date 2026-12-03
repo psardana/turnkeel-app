@@ -8,6 +8,14 @@ import { membersRepository, projectMembersRepository } from './members.js';
 import { partiesRepository } from './parties.js';
 import { projectsRepository } from './projects.js';
 import { workspaceRepository } from './workspace.js';
+import {
+  assetsRepository,
+  buildsRepository,
+  decisionsRepository,
+  filesRepository,
+  gatesRepository,
+} from './items.js';
+import { agentSessionsRepository } from './sessions.js';
 
 /**
  * The repositories of one workspace. This is the only way to reach them, and it
@@ -96,6 +104,18 @@ export type { NewInvitation } from './invitations.js';
 export type { MemberWithUser, ProjectMemberWithUser } from './members.js';
 export type { NewProject, ProjectPatch } from './projects.js';
 export type { WorkspacePatch } from './workspace.js';
+export type {
+  AssetPatch,
+  BuildPatch,
+  DecisionPatch,
+  GatePatch,
+  NewAsset,
+  NewBuild,
+  NewDecision,
+  NewFile,
+  NewGate,
+} from './items.js';
+export type { AgentSessionPatch, NewAgentSession } from './sessions.js';
 export type {
   DocBriefRow,
   DocRow,

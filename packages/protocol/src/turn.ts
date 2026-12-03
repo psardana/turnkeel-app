@@ -123,6 +123,21 @@ export const builtTurnKinds = [
   'epic',
 ] as const satisfies readonly TurnKind[];
 
+/**
+ * The kinds an agent's answer holds: a kind joins once its back end is built. No scope reads sessions, so an agent never gets a Session line, and
+ * a proposed epic waits on people, so an agent never gets an Epic line.
+ */
+export const agentTurnKinds = [
+  'card',
+  'steps',
+  'asset',
+  'post',
+  'gate',
+  'listing',
+  'decision',
+  'inbox',
+] as const satisfies readonly TurnKind[];
+
 /** The tabs that can have a count, and the tab of each kind of line. */
 export const turnTabs = [
   'board',
