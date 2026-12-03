@@ -10,6 +10,7 @@ import {
 import type { Context } from 'hono';
 import { messages } from '../messages.js';
 import type { KeyedWrite } from '../services/context.js';
+import type { AppEnv, Caller } from './context.js';
 import { HttpError } from './errors.js';
 
 /** The header a POST may carry. */

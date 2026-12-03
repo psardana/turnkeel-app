@@ -6,6 +6,8 @@ import type { Logger } from '../log.js';
 import type { Mailer } from '../mail/mailer.js';
 import type { KeyedWrite, ServerSettings, ServiceContext } from '../services/context.js';
 import type { DeniedLimiter } from '../services/denials.js';
+import type { HookRefusals } from '../services/sessions.js';
+import type { FileDeps } from '../services/files.js';
 import type { AppEnv } from './context.js';
 import type { AgentTokenVerifier, LocalMode } from './principal.js';
 
