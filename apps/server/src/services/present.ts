@@ -241,6 +241,21 @@ export function byFile(path: string): string {
   return `file ${cleanPath(path)}`;
 }
 
+/** A path made safe for a label: no control or format characters, at most 120 characters. */
+function cleanPath(path: string): string {
+  const cleaned = path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim();
+  return cleaned.length > 120 ? cleaned.slice(0, 120) : cleaned;
+}
+
+/** A marked text, or a file's text when the item came from a repository file. */
+function markedOrFile(
+  text: string,
+  marker: AuthorMarker,
+  file: string | null | undefined,
+): MarkedText {
+  return file ? wrap(text, byFile(file)) : marked(text, marker);
+}
+
 function lineForAgent(person: TurnLine, authors: LineAuthors, labels: Labels): AgentTurnLine {
   // The sender of an inbox item is outside text.
   const line = {

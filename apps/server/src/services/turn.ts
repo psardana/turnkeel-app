@@ -42,6 +42,8 @@ import { assertAllowed } from '../http/errors.js';
 import { openProject, openWorkspace, reposOf } from './access.js';
 import { forTurn } from './cards.js';
 import type { ServiceContext } from './context.js';
+import { loadDirectory, type Directory } from './directory.js';
+import { linkedOfSessions } from './sessions.js';
 import { Labels, turnAnswerForAgent, type LineAuthors } from './present.js';
 
 /**
@@ -341,6 +343,227 @@ async function otherKinds(
   const decisions = await decisionItems(ctx, workspaceId, projectIds, authors, directory);
   const inbox = await inboxItems(ctx, workspaceId, projectIds, authors, directory);
   return { items: { builds, assets, posts, gates, listings, decisions, inbox }, authors };
+}
+
+/** The assets of the projects as Asset lines need them. */
+async function assetItems(
+  ctx: ServiceContext,
+  workspaceId: string,
+  projectIds: readonly string[],
+  authors: [string, LineAuthors][],
+): Promise<AssetLineItem[]> {
+  const repos = reposOf(ctx.db, workspaceId);
+  const assetRows = await repos.assets.list(projectIds);
+  const assetIds = assetRows.map((row) => row.id);
+  const [variants, decisions] = await Promise.all([
+    repos.assets.variants(assetIds),
+    repos.assets.decisions(assetIds),
+  ]);
+  return assetRows.map((row) => {
+    authors.push([row.id, { titleBy: row.textBy, status: null }]);
+    const own = variants.filter((variant) => variant.assetId === row.id);
+    const decision = decisions.find((one) => one.assetId === row.id) ?? null;
+    const changedAt = own.reduce(
+      (newest, variant) => (variant.changedAt > newest ? variant.changedAt : newest),
+      row.createdAt,
+    );
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      key: row.key,
+      title: row.title,
+      note: row.note,
+      archivedAt: row.archivedAt,
+      proposedBy: { kind: row.proposedByKind, id: row.proposedById },
+      decision: decision ? { status: decision.status } : null,
+      changed: decision ? changedSinceDecision(decision.hashes, contentHashes(own)) : false,
+      changedAt: changedAt.toISOString(),
+      decisionBy: decision ? { kind: decision.byKind, id: decision.byId } : null,
+      decisionAt: decision?.at.toISOString() ?? null,
+      decisionAgentId: decision?.agentId ?? null,
+    };
+  });
+}
+
+/** The posts of the projects that may wait on someone, as Post lines need them. */
+async function postItems(
+  ctx: ServiceContext,
+  workspaceId: string,
+  projectIds: readonly string[],
+  authors: [string, LineAuthors][],
+): Promise<PostLineItem[]> {
+  const repos = reposOf(ctx.db, workspaceId);
+  const [rows, publishers] = await Promise.all([
+    repos.posts.listOpen(projectIds),
+    projectsWithPublisher(repos, projectIds),
+  ]);
+  return rows.map((row) => {
+    authors.push([row.id, { titleBy: row.textBy, status: null, untitled: row.title === null }]);
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      title: row.title,
+      channel: row.channel,
+      status: row.status,
+      manual: row.manual,
+      publisher: publishers.has(row.projectId),
+      scheduledAt: row.scheduledAt?.toISOString() ?? null,
+      plannedAt: row.plannedAt,
+      plannedNote: row.plannedNote,
+      updatedBy: { kind: row.updatedByKind, id: row.updatedById },
+      updatedAt: row.updatedAt.toISOString(),
+      approvedBy: row.approvedById === null ? null : { kind: 'user', id: row.approvedById },
+      approvedAt: row.approvedAt?.toISOString() ?? null,
+      approvedAgentId: row.approvedAgentId,
+    };
+  });
+}
+
+/** The gates of the projects as Gate lines need them. Their texts are from files. */
+async function gateItems(
+  ctx: ServiceContext,
+  workspaceId: string,
+  projectIds: readonly string[],
+  authors: [string, LineAuthors][],
+): Promise<GateLineItem[]> {
+  const repos = reposOf(ctx.db, workspaceId);
+  return (await repos.gates.list(projectIds)).map((row) => {
+    authors.push([row.id, { titleBy: 'outside', file: row.sourceFile, status: null }]);
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      key: row.key,
+      title: row.title,
+      area: row.area,
+      pass: row.pass,
+      due: row.due,
+      byHand: row.byHand,
+      state: row.state,
+      removedAt: row.removedAt,
+      waitsOn: { kind: row.waitsOnKind, id: row.waitsOnId },
+      heldChange: row.heldChange !== null,
+      held:
+        row.heldChange === null
+          ? null
+          : {
+              ...(row.heldChange.pass === undefined ? {} : { pass: row.heldChange.pass }),
+              remove: row.heldChange.remove === true,
+              by: row.heldChange.by,
+              at: row.heldChange.at,
+            },
+      // Who last set its state: the agent that set it on a person's word is who pressed it,
+      // as a Listing line names whoever last ticked.
+      stateBy:
+        row.stateAgentId !== null
+          ? { kind: 'agent', id: row.stateAgentId }
+          : row.stateByKind === null || row.stateById === null
+            ? null
+            : { kind: row.stateByKind, id: row.stateById },
+      stateAt: row.stateAt?.toISOString() ?? null,
+      sourceFile: row.sourceFile,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
+}
+
+/** The listings of the projects with their rows not marked done, as Listing lines need them. */
+async function listingItems(
+  ctx: ServiceContext,
+  workspaceId: string,
+  projectIds: readonly string[],
+  authors: [string, LineAuthors][],
+): Promise<ListingLineItem[]> {
+  return (await openRowsOf(ctx.db, workspaceId, projectIds)).map(({ listing, left }) => {
+    authors.push([listing.id, { titleBy: 'outside', file: listing.sourceFile, status: null }]);
+    return {
+      id: listing.id,
+      projectId: listing.projectId,
+      key: listing.key,
+      title: listing.title,
+      store: listing.store,
+      left,
+      removedAt: listing.removedAt,
+      updatedBy: { kind: listing.updatedByKind, id: listing.updatedById },
+      updatedAt: listing.updatedAt.toISOString(),
+    };
+  });
+}
+
+/**
+ * The builds of the projects as Steps lines need them: their steps, notes and
+ * marks, and for a person the replies and their own seen marks, which say what is New
+ * for them.
+ */
+async function buildItems(
+  ctx: ServiceContext,
+  workspaceId: string,
+  projectIds: readonly string[],
+): Promise<{ builds: BuildLineItem[]; authors: [string, LineAuthors][] }> {
+  const repos = reposOf(ctx.db, workspaceId);
+  const { principal } = ctx.caller;
+  const person = principal.kind === 'user' ? principal.userId : null;
+  const buildRows = await repos.builds.list(projectIds);
+  const buildIds = buildRows.map((row) => row.id);
+  const [features, steps, notes, marks, replies, seen] = await Promise.all([
+    repos.builds.features(buildIds),
+    repos.builds.steps(buildIds),
+    repos.builds.notes(buildIds),
+    repos.builds.marks(buildIds),
+    person === null ? Promise.resolve([]) : repos.builds.replies(buildIds),
+    person === null
+      ? Promise.resolve(new Map<string, Date>())
+      : repos.builds.seenOf(buildIds, person),
+  ]);
+  // A scenario a person added for themselves waits on them alone.
+  const askOnlyOf = (featureId: string): string[] | null => {
+    const feature = features.find((one) => one.id === featureId);
+    return feature && !feature.askTesters && feature.addedById !== null
+      ? [feature.addedById]
+      : null;
+  };
+  const authors: [string, LineAuthors][] = [];
+  const builds: BuildLineItem[] = buildRows.map((row) => {
+    authors.push([row.id, { titleBy: row.textBy, file: row.sourceFile, status: null }]);
+    const own = steps.filter((step) => step.buildId === row.id);
+    const featureIds = new Set(own.map((step) => step.featureId));
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      key: row.key,
+      title: row.title,
+      build: {
+        testers: row.testers,
+        postedBy: { kind: row.postedByKind, id: row.postedById },
+        agentReadAt: row.agentReadAt,
+        archivedAt: row.archivedAt,
+      },
+      steps: own.map((step) => ({
+        id: step.id,
+        featureId: step.featureId,
+        removedAt: step.removedAt,
+        askOnly: askOnlyOf(step.featureId),
+        changedAt: (step.changedAt ?? step.createdAt).toISOString(),
+        createdAt: step.createdAt.toISOString(),
+      })),
+      feedback: {
+        notes: notes.filter((note) => note.buildId === row.id),
+        marks: marks.filter((mark) => mark.buildId === row.id),
+      },
+      ...(person === null
+        ? {}
+        : {
+            replies: replies
+              .filter((reply) => reply.buildId === row.id)
+              .map((reply) => ({ id: reply.id, stepId: reply.stepId, at: reply.at.toISOString() })),
+            seen: Object.fromEntries(
+              [...seen.entries()]
+                .filter(([featureId]) => featureIds.has(featureId))
+                .map(([featureId, at]) => [featureId, at.toISOString()]),
+            ),
+          }),
+    };
+  });
+  return { builds, authors };
 }
 
 function refOf(line: StatusLineRow): Ref {
