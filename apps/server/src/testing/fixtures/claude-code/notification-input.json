@@ -1,0 +1,11 @@
+{
+  "session_id": "2f0d9c1e-5b7a-4f3e-9a51-8c2b6d4e1f70",
+  "prompt_id": "b5e1c7a2-0d44-4c1f-8a3e-6f9b2d7c3e10",
+  "transcript_path": "/Users/dana/.claude/projects/-Users-dana-code-app/2f0d9c1e-5b7a-4f3e-9a51-8c2b6d4e1f70.jsonl",
+  "cwd": "/Users/dana/code/app",
+  "permission_mode": "default",
+  "effort": "medium",
+  "hook_event_name": "Notification",
+  "message": "Claude is waiting for your input",
+  "notification_type": "agent_needs_input"
+}

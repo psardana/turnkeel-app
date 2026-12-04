@@ -480,6 +480,110 @@ export async function unfinishedUploads(
     .where(and(isNull(files.readyAt), lt(files.createdAt, before)));
 }
 
+/**
+ * The purposes of the items a file is attached to: a step's run, an asset variant (its
+ * file or its poster) or a gate's evidence. Empty when it is attached to nothing yet.
+ */
+export async function fileAttachments(
+  executor: Executor,
+  fileId: string,
+  options: {
+    /**
+     * Whether a suggested receipt that holds the file counts: for a
+     * person, who confirms it on seeing it; never for an agent, which reads no more of a
+     * mail than before.
+     */
+    readonly suggestions?: boolean;
+  } = {},
+): Promise<string[]> {
+  const found: string[] = [];
+  const stepRows = await executor
+    .select({ id: steps.id })
+    .from(steps)
+    .where(sql`${steps.agentRun} -> 'fileIds' ? ${fileId}`)
+    .limit(1);
+  if (stepRows.length > 0) found.push('step_run');
+  const variantRows = await executor
+    .select({ id: assetVariants.id })
+    .from(assetVariants)
+    .where(or(eq(assetVariants.fileId, fileId), eq(assetVariants.posterFileId, fileId)))
+    .limit(1);
+  if (variantRows.length > 0) found.push('asset_variant');
+  const evidenceRows = await executor
+    .select({ id: gateEvidence.id })
+    .from(gateEvidence)
+    .where(eq(gateEvidence.fileId, fileId))
+    .limit(1);
+  if (evidenceRows.length > 0) found.push('gate_evidence');
+  // Only the rows of the file's own workspace, through the GIN index on file_ids.
+  const listingFileRows = await executor
+    .select({ id: listingRows.id })
+    .from(listingRows)
+    .where(
+      and(
+        sql`${listingRows.workspaceId} = (select ${files.workspaceId} from ${files} where ${files.id} = ${fileId}::uuid)`,
+        sql`${listingRows.fileIds} @> array[${fileId}::uuid]`,
+      ),
+    )
+    .limit(1);
+  if (listingFileRows.length > 0) found.push('listing_file');
+  // A post's media, its own uploads or files of its asset's variants.
+  const postRows = await executor
+    .select({ id: posts.id })
+    .from(posts)
+    .where(
+      and(
+        sql`${posts.workspaceId} = (select ${files.workspaceId} from ${files} where ${files.id} = ${fileId}::uuid)`,
+        sql`${posts.fileIds} @> array[${fileId}::uuid]`,
+      ),
+    )
+    .limit(1);
+  if (postRows.length > 0) found.push('post_media');
+  // A receipt, the file of a cost line.
+  const receiptRows = await executor
+    .select({ id: costLines.id })
+    .from(costLines)
+    .where(
+      and(
+        eq(costLines.fileId, fileId),
+        options.suggestions === true ? undefined : eq(costLines.suggested, false),
+      ),
+    )
+    .limit(1);
+  if (receiptRows.length > 0) found.push('receipt');
+  // An image of a doc, through the GIN index on image_file_ids.
+  const docRows = await executor
+    .select({ id: docs.id })
+    .from(docs)
+    .where(
+      and(
+        sql`${docs.workspaceId} = (select ${files.workspaceId} from ${files} where ${files.id} = ${fileId}::uuid)`,
+        sql`${docs.imageFileIds} @> array[${fileId}::uuid]`,
+      ),
+    )
+    .limit(1);
+  if (docRows.length > 0) found.push('doc_image');
+  return found;
+}
+
+/**
+ * An install by its id alone, with whether its workspace is deleted, for the webhook
+ * route, which names no workspace. An install id is not a secret; the
+ * connector's `verify()` is what protects the route.
+ */
+export async function installForWebhook(
+  executor: Executor,
+  installId: string,
+): Promise<ConnectorInstallRow | null> {
+  const rows = await executor
+    .select({ install: connectorInstalls })
+    .from(connectorInstalls)
+    .innerJoin(workspaces, eq(workspaces.id, connectorInstalls.workspaceId))
+    .where(and(eq(connectorInstalls.id, installId), isNull(workspaces.deletedAt)))
+    .limit(1);
+  return rows[0]?.install ?? null;
+}
+
 /** Every workspace that has a working session with no open tool call, silent since `before`
  * (the stale job). */
 export async function workspacesWithSilentSessions(
