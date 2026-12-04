@@ -14,6 +14,7 @@ import { eventRoutes } from '../routes/events.js';
 import { hookRoutes, sessionRoutes } from '../routes/sessions.js';
 import { fileRoutes, localFileRoutes } from '../routes/files.js';
 import { itemRoutes } from '../routes/items.js';
+import { mcpRoutes } from '../routes/mcp.js';
 import { publicInvitationRoutes, workspaceRoutes } from '../routes/workspaces.js';
 import { withClientAddress } from './client-address.js';
 import type { AppEnv } from './context.js';
