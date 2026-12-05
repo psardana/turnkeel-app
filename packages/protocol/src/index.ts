@@ -348,4 +348,5 @@ export * from './file.js';
 export * from './gate.js';
 export * from './session.js';
 export * from './text.js';
+export * from './agent-config.js';
 export * from './routine-words.js';
