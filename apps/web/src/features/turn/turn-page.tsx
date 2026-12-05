@@ -23,6 +23,7 @@ import {
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { CardView, projectOfKey } from '@/features/card/card-view';
 import { useSession, useWorkspace } from '@/features/session/session';
+import { SessionRow } from '@/features/agents/session-row';
 import { cardIdQuery, cardQuery, peopleQuery, turnQuery } from '@/lib/cards';
 import {
   groupKey,
@@ -981,6 +982,129 @@ function SessionPane({ id, names }: { id: string; names: Names }) {
       heading="h2"
     />
   );
+}
+
+/**
+ * The one line of context of a line (the Context column). `heldNew` is what
+ * was New on an open Steps line when it was opened.
+ */
+function contextOf(line: TurnLine, heldNew: number | null = null, names?: Names): string {
+  const { context } = line;
+  // Routine: the result once done, else its agent and when it is due.
+  if ('routine' in context) {
+    return routineLineWords(
+      context.routine,
+      names?.agent(context.routine.agentId) ?? messages.holder.anAgent,
+    );
+  }
+  if ('statusLine' in context) return context.statusLine ?? messages.turn.noStatusLine;
+  // Decision: the person's words, in quotes, on one line.
+  if ('words' in context) return messages.decisions.quoted(oneLine(context.words));
+  // Inbox item: the source, and the text on one line. An item an agent
+  // added by hand says "Added by" that agent once, beside its name, so its line holds
+  // the text alone.
+  if ('rating' in context) {
+    const byAgent = 'id' in line.from && line.from.kind === 'agent';
+    if (byAgent && context.source === 'manual') return oneLine(context.text);
+    return `${sourceOf(context, byAgent)} · ${oneLine(context.text)}`;
+  }
+  if ('needs' in context) {
+    const said = context.needs ?? context.line;
+    return context.linked ? `${said} · ${context.linked.key}` : said;
+  }
+  // Steps: how far the viewer is, and what is New for them.
+  if ('toTest' in context) {
+    return messages.turn.stepsContext(
+      context.done,
+      context.of,
+      Math.max(context.newForYou, heldNew ?? 0),
+    );
+  }
+  // Gate: the area, how it passes, its due date and "By hand".
+  if ('area' in context) {
+    return [
+      context.area,
+      messages.launch.pass(context.pass),
+      context.due ? messages.launch.due(formatDate(context.due)) : null,
+      context.byHand ? messages.launch.byHand : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  // Listing: the store.
+  if ('store' in context) return messages.launch.store(context.store);
+  // Post: the channel, the date line of 5.5, and what is asked.
+  if ('channel' in context) {
+    return [
+      context.channel,
+      postDateText(context),
+      context.ask ? messages.review.ask(context.ask) : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  // Spend: the amount asked, and what the token committed of its cap this month.
+  if ('spend' in context) {
+    const { spend } = context;
+    return messages.spend.context(
+      formatAmount(spend.amount, spend.currency),
+      formatAmount(spend.spentBefore, spend.currency),
+      formatAmount(spend.cap, spend.currency),
+      spend.attempts,
+    );
+  }
+  // Renewal: what it costs, and when it renews.
+  if ('renewal' in context) {
+    const { renewal } = context;
+    return messages.renewal.context(
+      messages.renewal.every(formatAmount(renewal.amount, renewal.currency), renewal.period),
+      formatDate(renewal.renewsOn),
+      renewal.renewsOn < new Date().toISOString().slice(0, 10),
+    );
+  }
+  // Epic: the first line of its why.
+  if ('epic' in context) return context.epic.why ?? '';
+  // Release: the stores that approved it, each with the version it releases.
+  if ('release' in context) {
+    return messages.releaseLine.context(
+      context.release.approved
+        .map((lane) =>
+          messages.releaseLine.lane(
+            laneName({ store: lane.store, component: lane.component }),
+            lane.version,
+          ),
+        )
+        .join(', '),
+    );
+  }
+  // Suggested receipt: what it costs, when it was paid, and whether it may be there.
+  if ('receipt' in context) {
+    const { receipt } = context;
+    return messages.receipt.context(
+      formatAmount(receipt.amount, receipt.currency),
+      formatDate(receipt.paidOn),
+      receipt.duplicate,
+    );
+  }
+  // Asset: the proposer's note, when its line has no label.
+  if ('decidedBy' in context) {
+    return context.status === 'waiting' && context.decidedBy === null ? (context.note ?? '') : '';
+  }
+  return '';
+}
+
+/** A post's date line as words, for the one line of context. */
+function postDateText(post: {
+  scheduledAt: string | null;
+  plannedAt: string | null;
+  plannedNote: string | null;
+}): string {
+  const date = post.scheduledAt
+    ? formatDateTime(post.scheduledAt)
+    : post.plannedAt
+      ? `${formatDate(post.plannedAt)} ${messages.review.projected}`
+      : messages.review.noDate;
+  return post.plannedNote ? `${date} ${post.plannedNote}` : date;
 }
 
 // --- Waiting on others --------------------------------------------------------------------

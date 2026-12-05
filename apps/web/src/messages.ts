@@ -52,6 +52,86 @@ const agentKindNames: Record<AgentKind, string> = {
   other: 'Other',
 };
 
+const sessionStateNames: Record<SessionState, string> = {
+  working: 'Working',
+  needs_you: 'Needs you',
+  idle: 'Idle',
+  done: 'Finished',
+  failed: 'Failed',
+  stale: 'Not heard from',
+  dismissed: 'Dismissed',
+};
+
+/** What each scope lets a token do, in a few words. */
+const scopeNotes: Record<AgentScope, string> = {
+  'cards:read': 'Read cards and status lines',
+  'cards:write':
+    'Create and move cards, add status lines, plan cards and their checklists, put cards into epics and propose epics',
+  'planning:write': 'Make and change milestones and labels',
+  'epics:write': 'Make and change epics',
+  'testing:read': 'Read builds, steps and feedback',
+  'testing:post': 'Post builds and their steps',
+  'testing:reply': 'Reply under steps',
+  'assets:read': 'Read assets and reviews',
+  'assets:propose': 'Propose assets',
+  'posts:read': 'Read posts',
+  'posts:write': 'Write posts',
+  'gates:read': 'Read gates and listings',
+  'gates:check': "Record the result of a gate's check",
+  'gates:sync': 'Send gate files with turnkeel sync',
+  'decisions:read': 'Read decisions',
+  'decisions:propose': 'Propose decisions',
+  'decisions:decide': "Accept, reject or park decisions on a named person's word",
+  'releases:read': 'Read releases',
+  'releases:write': 'Write releases',
+  'inbox:read': 'Read the inbox',
+  'inbox:write': 'Add inbox items',
+  'signals:write': 'Report measured costs, revenue and usage to Money',
+  'money:read': 'Read money',
+  'docs:read': 'Read docs',
+  'docs:sync': 'Sync docs',
+  'links:write': 'Add links',
+  'sessions:write': 'Report its sessions, as the Claude Code hooks do',
+  'routines:run': 'See, start and finish the runs of its own routines',
+  'cards:archive': "Archive cards on a named person's word",
+  'inbox:triage': "Make a card of an inbox item, or archive it, on a named person's word",
+  'testing:mark': "Mark steps done and write notes on a named tester's word",
+  'money:write': "Enter cost lines, receipts, price plans and rates on a named person's word",
+  'assets:decide': "Approve assets, ask for changes and write notes on a named person's word",
+  'posts:approve': "Approve or skip posts on a named person's word",
+  'gates:pass':
+    "Pass gates, confirm changes from the repository and tick listing rows on a named person's word",
+  'releases:publish': "Publish or unpublish releases on a named person's word",
+  'posts:send': "Send a post now, on a named person's word, if a person approved it",
+  'spend:commit': "Commit spend up to a monthly cap on a named person's word",
+};
+
+/** The plain warning under each opt-in scope's switch. */
+const onWordWarnings: Record<OptInScope, string> = {
+  'decisions:decide':
+    "The agent can accept, reject or park decisions when a person who may decide tells it to. The decision says it was set by the agent on that person's word.",
+  'cards:archive':
+    'The agent can archive cards when a person who may archive tells it to. An archived card leaves the Board; the card says who archived it and on whose word.',
+  'inbox:triage':
+    'The agent can make a card of an inbox item, or archive it, when a person who may sort the inbox tells it to.',
+  'testing:mark':
+    "The agent can mark steps done and write notes for a tester when that tester tells it to. The mark shows as the agent's on the tester's word, never as the tester's own.",
+  'money:write':
+    'The agent can enter and change cost lines, receipts, price plans and rates when an Owner or Admin tells it to. It changes the figures in Money.',
+  'assets:decide':
+    'The agent can approve assets or ask for changes when a person who may decide assets tells it to. An approved asset can then be posted.',
+  'posts:approve':
+    'The agent can approve or skip posts when a person who may approve tells it to. An approved post goes out at its time without anyone pressing anything else.',
+  'gates:pass':
+    'The agent can pass or fail gates that a person must pass, confirm a change from the repository and tick listing rows when a person who may tells it to. It can move a launch forward.',
+  'releases:publish':
+    'The agent can publish or unpublish a release when an Owner or Admin tells it to. A published release is on the public page.',
+  'posts:send':
+    'The agent can send now, through the outbound webhook, a post a person approved themselves, when a person who may send tells it to. Never a post an agent approved. A sent post cannot be taken back.',
+  'spend:commit':
+    'The agent can commit money when an Owner or Admin tells it to, up to the monthly cap you set. Turnkeel refuses a spend over the cap and shows it to Owners.',
+};
+
 const roleNames: Record<Role, string> = {
   owner: 'Owner',
   admin: 'Admin',
@@ -1662,6 +1742,440 @@ export const messages = {
     refused: (count: number) =>
       `${plural(count, 'hook event was', 'hook events were')} refused in the last hour. Check the token in TURNKEEL_TOKEN: it needs sessions:write.`,
     manage: 'Agents and tokens',
+  },
+
+  /** Testing. */
+  testing: {
+    title: 'Testing',
+    what: 'The build',
+    whatList: 'The builds',
+    whatPeople: 'The people who may test',
+    kind: 'Build',
+    // --- Fixed phrases ---
+    progress: (stepsDone: number, steps: number, featuresDone: number, features: number) =>
+      `${stepsDone} of ${steps} ${steps === 1 ? 'step' : 'steps'} done, ${featuresDone} of ${features} ${features === 1 ? 'feature' : 'features'} done`,
+    newForAgent: (count: number) => `${count} the agent has not read`,
+    newForYou: (count: number) => `${count} new for you`,
+    shouldHappen: (text: string) => `Should happen: ${text}`,
+    updated: 'Updated',
+    newTag: 'New',
+    countNew: (count: number) => `${count} new`,
+    notePlaceholder: 'What did you see? Saved as you type.',
+    // A person's note is theirs alone: the other text came from another tab or device of theirs.
+    noteConflict: 'This note was changed in another tab or on another device.',
+    noteConflictLabel: 'Your note as saved elsewhere',
+    keepThisOne: 'Keep this one',
+    useTheOther: 'Use the other',
+    markFeatureDone: 'Mark feature done',
+    markFeedbackRead: 'Mark feedback read',
+    removedTitle: 'Feedback on steps that have since been removed',
+    // --- What the drawing needs ---
+    build: 'Build',
+    buildSwitcher: (key: string) => `Build ${key}, choose another`,
+    buildsMenu: 'Builds',
+    postedBy: 'Posted by',
+    testers: 'Testers',
+    noTesters: 'Nobody is asked to test this build.',
+    andOthers: (names: readonly string[]) => `and ${listOf([...names])}`,
+    moreFor: (key: string) => `More for build ${key}`,
+    changeTesters: 'Testers…',
+    archive: 'Archive',
+    archiveTitle: (key: string) => `Archive build ${key}?`,
+    archiveBody:
+      'An archived build leaves Testing and Your turn, and nobody can tick or note its steps. Its notes stay in the event log. Archiving cannot be undone here.',
+    archived: (key: string) => `Archived build ${key}.`,
+    archivedTag: 'Archived',
+    feedbackMarked: 'The feedback is marked read.',
+    features: 'Features',
+    featureSteps: (count: number) => (count === 1 ? '1 step' : `${count} steps`),
+    // --- A person's scenario ---
+    addScenario: '+ Add a scenario',
+    addScenarioTitle: 'Add a scenario',
+    editScenarioTitle: 'Change the scenario',
+    scenarioHint: 'Testers of this build see it as soon as you post it.',
+    scenarioStartFrom: 'Start from',
+    scenarioFromNothing: 'Nothing',
+    scenarioFromTemplates: 'A step template in the repository',
+    scenarioFromBuilds: 'A scenario of an earlier build',
+    scenarioFromTemplate: (file: string, title: string) => `${file}: ${title}`,
+    scenarioFromBuild: (build: string, title: string) => `${build}: ${title}`,
+    scenarioStartHint: 'A template shows as it was last posted from the repository.',
+    scenarioName: 'Name',
+    scenarioPlatform: 'Platform',
+    scenarioSameAsBuild: 'Same as the build',
+    platform: (platform: 'ios' | 'android' | 'web' | 'extension' | 'other') =>
+      ({ ios: 'iOS', android: 'Android', web: 'Web', extension: 'Extension', other: 'Other' })[
+        platform
+      ],
+    scenarioSteps: 'Steps',
+    scenarioDo: 'Do this',
+    scenarioExpect: 'Expect this',
+    scenarioDoLabel: (n: number) => `Step ${n}, do this`,
+    scenarioExpectLabel: (n: number) => `Step ${n}, expect this`,
+    scenarioDoPlaceholder: 'Next step',
+    scenarioExpectPlaceholder: 'What should happen',
+    scenarioAddStep: 'Add a step',
+    scenarioStepUp: (n: number) => `Move step ${n} up`,
+    scenarioStepDown: (n: number) => `Move step ${n} down`,
+    scenarioStepRemove: (n: number) => `Remove step ${n}`,
+    scenarioAskTesters: 'Ask the testers of this build',
+    scenarioAskYou: 'Only you are asked to test it.',
+    scenarioPost: 'Post the scenario',
+    scenarioSave: 'Save the scenario',
+    scenarioPosted: 'Posted. The testers of this build see it now.',
+    scenarioPostedForYou: 'Posted. It waits on you to test it.',
+    scenarioSaved: 'Saved.',
+    scenarioNeedsName: 'Give the scenario a name.',
+    scenarioNeedsStep: 'Write at least one step to do.',
+    scenarioAskAgent: 'Ask an agent to write the steps',
+    scenarioAgent: 'Agent',
+    scenarioNoAgents: 'There is no agent in this workspace yet.',
+    scenarioMakeCard: 'Make the card',
+    scenarioCardTitle: (name: string) => `Write the test steps for ${name}`,
+    scenarioCardBody: (input: {
+      build: string;
+      buildTitle: string;
+      name: string;
+      platform: string | null;
+      steps: { text: string; expect: string }[];
+    }) =>
+      [
+        `Build ${input.build} (${input.buildTitle}) needs the steps of the scenario "${input.name}"${input.platform ? `, on ${input.platform}` : ''}.`,
+        `Post them with post_test_steps as a feature of build ${input.build}, and keep its other features as they are. Its testers see them at once.`,
+        ...(input.steps.length > 0
+          ? [
+              '',
+              'Written so far:',
+              ...input.steps.map(
+                (step, index) =>
+                  `${index + 1}. ${step.text}${step.expect ? ` Expect: ${step.expect}` : ''}`,
+              ),
+            ]
+          : []),
+      ].join('\n'),
+    scenarioCardMade: (agent: string) => `Card made for ${agent}.`,
+    cancel: 'Cancel',
+    scenarioBy: 'Added by',
+    scenarioAskedOf: (who: string) => `Asked of ${who} only`,
+    scenarioEdit: 'Change',
+    scenarioEditLabel: (title: string) => `Change ${title}`,
+    scenarioRemove: 'Remove',
+    scenarioRemoveLabel: (title: string) => `Remove ${title}`,
+    scenarioRemoveTitle: (title: string) => `Remove ${title}?`,
+    scenarioRemoveBody:
+      'Its steps leave the build. Notes written on them stay under the removed steps.',
+    scenarioRemoved: 'Removed.',
+    scenarioLocked: 'A tester has ticked a step, so it stays as it is.',
+    scenariosFrom:
+      'Scenarios come from agents, from step templates in the repository, or from you here.',
+    featureDone: 'Done',
+    featureLabel: (title: string, fresh: number, done: boolean) =>
+      [title, done ? 'done' : null, fresh > 0 ? `${fresh} new` : null].filter(Boolean).join(', '),
+    stepTick: (n: number) => `Step ${n}`,
+    yourNote: 'Your note',
+    noteOn: (n: number) => `Your note, step ${n}`,
+    otherNotes: 'Notes from others',
+    replyFrom: 'Reply from',
+    agentRun: 'The agent’s own test run',
+    runPassed: 'Passed',
+    runFailed: 'Failed',
+    screenshot: (index: number, n: number) => `Screenshot ${index} of step ${n}`,
+    tickedBy: (names: string) => `Ticked by ${names}`,
+    // --- testing:mark, on a tester's word: always the agent's ---
+    onWordTicked: (agent: string, person: string) =>
+      `${agent} ticked this done on ${possessive(person)} word`,
+    onWordFeature: (agent: string, person: string) =>
+      `${agent} marked the whole feature done on ${possessive(person)} word`,
+    onWordNote: (agent: string, person: string) => `${agent} on ${possessive(person)} word`,
+    onWordOwnNote: (agent: string) => `${agent} wrote this note on your word`,
+    quotedBy: (agent: string) => `As quoted by ${agent}`,
+    someone: 'Person',
+    anAgent: 'Agent',
+    markedRefused: 'The tick was not saved.',
+    noBuildsTitle: 'No builds yet',
+    noBuildsBody:
+      'A build appears here when an agent or a teammate posts it with its test steps, through MCP or with turnkeel post-steps.',
+    noStepsTitle: 'No steps in this build',
+    noStepsBody: 'Its steps appear here when the build is posted again with features and steps.',
+    pickProjectTitle: 'Pick a project',
+    pickProjectBody: 'Testing shows the builds of one project at a time.',
+    noProjectsTitle: 'No project to test',
+    noProjectsBody: 'Testing shows the builds of a project. You are asked to test none yet.',
+    testersTitle: 'Who is asked to test',
+    testersIntro:
+      'A step waits on each person listed until they tick it or write a note on it. Only people who may write notes in this project can be listed.',
+    testersNone: 'Nobody in this project may write notes yet. Invite a Tester from Members.',
+    testersSaved: 'Saved who is asked to test.',
+  },
+
+  tokens: {
+    title: 'Agents and tokens',
+    intro:
+      'Each agent has a name, a person it turns to when it needs someone, and one or more tokens. A token says what the agent may do. A script or a scheduled job is an agent too, of kind Script.',
+    what: 'The agents',
+    empty: 'No agent yet.',
+    emptyBody:
+      'Make an agent, then a token for it, and give the agent its token in TURNKEEL_TOKEN.',
+    newAgent: 'New agent',
+    newAgentTitle: 'New agent',
+    newAgentIntro: 'A name the agent is known by, as agent:name, and what kind of program it is.',
+    nameLabel: 'Name',
+    nameHint: 'Lower-case letters, digits and single hyphens.',
+    kindLabel: 'Kind',
+    ownerLabel: 'Owner',
+    ownerHint: 'The person it turns to when a session needs someone.',
+    create: 'Create',
+    created: (name: string) => `Made the agent ${name}.`,
+    ownerChanged: (name: string) => `Changed the owner of ${name}.`,
+    owner: (name: string) => `Owner: ${name}`,
+    disabled: 'Disabled',
+    newToken: 'New token',
+    newTokenLabel: (agent: string) => `New token for ${agent}`,
+    newTokenTitle: (agent: string) => `New token for ${agent}`,
+    newTokenIntro:
+      'A token can do only what its scopes allow, in the projects it names. Start from one of three sets; Advanced lists every scope.',
+    // --- Presets ---
+    presetLegend: 'What it may do',
+    presets: {
+      reporter: {
+        name: 'Reporter',
+        line: 'Reads every tab, and reports its sessions and the costs and usage it measures.',
+      },
+      builder: {
+        name: 'Builder',
+        line: 'What Reporter does, and writes cards and epics, posts builds and replies in Testing, and writes releases.',
+      },
+      operator: {
+        name: 'Operator',
+        line: 'What Builder does, and every scope that acts on your word, with a monthly cap on spending.',
+      },
+    } satisfies Record<TokenPreset, { name: string; line: string }>,
+    operatorOwnerOnly: 'Only an Owner can give Operator, because it acts on people’s word.',
+    presetScopes: (scopes: readonly string[]) => `Scopes: ${scopes.join(', ')}`,
+    ownChoice: 'Your own choice of scopes, under Advanced.',
+    // --- The preset a token follows ---
+    tokenPreset: (preset: StandardPreset | null, extras: readonly string[] = []) =>
+      preset === null
+        ? 'Custom'
+        : `${preset === 'reporter' ? 'Reporter' : 'Builder'}${extras.length > 0 ? ` + ${extras.join(', ')}` : ''}`,
+    presetExtras: (preset: StandardPreset, extras: readonly string[]) => {
+      const name = preset === 'reporter' ? 'Reporter' : 'Builder';
+      const more = extras.join(', ');
+      return `This token follows ${name} and holds ${extras.length === 1 ? 'one scope' : `${extras.length} scopes`} more: ${more}. Picking ${name} gives it exactly ${name}'s scopes and takes ${more} away; a change under Advanced makes it Custom.`;
+    },
+    presetFollows:
+      'A token made with Reporter or Builder follows it: when a release adds a scope to it, the token gains that scope too. A list picked under Advanced, and Operator, stay as they are set.',
+    advancedShow: 'Advanced: every scope',
+    advancedHide: 'Hide every scope',
+    tokenName: 'Name',
+    tokenNameHint: 'Where it is used, such as CI or Dana’s laptop.',
+    scopes: 'Scopes',
+    scopeNote: (scope: AgentScope) => scopeNotes[scope],
+    // --- Opt-in scopes: "Acts on your word" ---
+    onWordTitle: 'Acts on your word',
+    onWordIntro:
+      'Off unless you turn them on. Each lets the agent do one thing a person does, only when a person who may do it tells the agent to. Turnkeel records the agent and that person.',
+    onWordOwnerOnly: 'Only an Owner can give these.',
+    operatorNote:
+      'The scopes from Archive cards on act on your word: the agent does one thing a person does, only when a person who may do it tells the agent to. Turnkeel records the agent and that person.',
+    onWordOfToken: (token: string) => `Acts on your word: ${token}`,
+    onWordTurnedOn: (scope: string, token: string) =>
+      `${scopeNotes[scope as AgentScope] ?? scope} is now on for ${token}.`,
+    onWordTurnedOff: (scope: string, token: string) =>
+      `${scopeNotes[scope as AgentScope] ?? scope} is now off for ${token}.`,
+    onWordWarning: (scope: OptInScope) => onWordWarnings[scope],
+    // --- The monthly cap of spend:commit ---
+    spendCapLabel: (currency: string) => `Monthly cap (${currency})`,
+    spendCapHint:
+      "The most the agent may commit in a calendar month, in the workspace's time zone. A spend over it is refused and shown to Owners.",
+    spendCapNeeded: 'Enter a monthly cap above zero to let the agent commit spend.',
+    spendCapIs: (amount: string) => `Monthly cap: ${amount}.`,
+    spendCapChange: 'Change cap',
+    spendCapSave: 'Save cap',
+    spendCapTurnOn: 'Turn on with this cap',
+    spendCapCancel: 'Cancel',
+    spendCapSaved: (amount: string) => `The monthly cap is now ${amount}.`,
+    // --- The standard scopes of a working token ---
+    changeScopes: 'Change scopes',
+    changeScopesLabel: (token: string) => `Change the scopes of ${token}`,
+    changeScopesTitle: (token: string) => `Scopes of ${token}`,
+    changeScopesIntro:
+      'The agent keeps this token and uses the new scopes from its next call. Its projects and the scopes that act on your word stay as they are.',
+    changeScopesSave: 'Save scopes',
+    scopesSaved: (token: string) =>
+      `Saved the scopes of ${token}. The agent uses them from its next call.`,
+    projects: 'Projects',
+    workspaceWide:
+      'Workspace-wide: may also read and write what belongs to no project, such as workspace costs, links and decisions',
+    expiresLabel: 'Expires',
+    expiresHint: 'Leave empty for a token that does not expire.',
+    pickScope: 'Pick at least one scope.',
+    pickProject: 'Pick at least one project.',
+    shownOnceTitle: 'Copy the token now',
+    shownOnce:
+      'It is shown this once and kept nowhere: Turnkeel stores only its hash. Put it in TURNKEEL_TOKEN where the agent runs.',
+    copy: 'Copy',
+    copied: 'Copied.',
+    done: 'Done',
+    tokenLine: (prefix: string) => `${prefix}…`,
+    tokensOf: (agent: string) => `Tokens of ${agent}`,
+    scopesOf: (scopes: readonly string[]) => scopes.join(', '),
+    projectsOf: (names: readonly string[]) => listOf([...names]),
+    expires: (at: string) => `Expires ${at}`,
+    noExpiry: 'Does not expire',
+    lastUsed: (at: string) => `Last used ${at}`,
+    neverUsed: 'Never used',
+    revoked: (at: string) => `Revoked ${at}`,
+    expired: 'Expired',
+    revoke: 'Revoke',
+    revokeLabel: (name: string) => `Revoke the token ${name}`,
+    revokeTitle: (name: string) => `Revoke ${name}?`,
+    revokeBody:
+      'The agent can no longer use this token. This cannot be undone; make a new token instead.',
+    revokedToast: (name: string) => `Revoked ${name}.`,
+    copyConfig: 'Copy MCP config',
+    configCopied: 'Copied the MCP configuration. It names TURNKEEL_TOKEN and holds no token.',
+    noTokens: 'No token yet.',
+    readOnly: 'Only an Owner or Admin sees agents and their tokens.',
+  },
+
+  assistant: {
+    // --- Fixed phrases ---
+    catchUp: 'Catch me up',
+    summariseFeedback: 'Summarise feedback',
+    addAsStatusLine: 'Add as status line',
+    suggestion: 'Suggestion',
+    draftedMark: 'Drafted by the assistant',
+    checkIt: 'Check it before you use it.',
+    testConnection: 'Test connection',
+    keySaved: 'A key is saved',
+    sentTo: (host: string) =>
+      `When someone asks for a draft, the text of that one item is sent to ${host}. Nothing is sent until someone asks.`,
+    sentToBefore: 'When someone asks for a draft, the text of that one item is sent to ',
+    sentToAfter: '. Nothing is sent until someone asks.',
+    thisMachine:
+      'The model server runs on the same machine as Turnkeel. Nothing leaves that machine.',
+    privateNetworkBefore: 'When someone asks for a draft, the text of that one item is sent to ',
+    privateNetworkAfter: ', an address on a private network. Nothing is sent until someone asks.',
+    failure: {
+      notSetUp: 'The assistant is not set up for this workspace.',
+      refused: 'The provider could not be reached, or it refused the request.',
+      timedOut: 'The provider took too long to answer.',
+      overCap: 'This workspace has used its assistant calls for today.',
+      busy: 'Another draft is still being written. Try again when it is done.',
+      tooManyTests: 'Too many tests. Try again in a minute.',
+      interrupted: 'Turnkeel stopped before the answer was complete. Ask again when it is back.',
+    },
+    webAddress: 'This suggestion holds a web address. Check where it leads.',
+
+    // --- The suggestion box ---
+    fromTheAssistant: 'from the assistant',
+    sentToHost: 'Sent to ',
+    madeHere: 'Made on this machine.',
+    inputCut: 'The oldest part was left out because of its length.',
+    legend: (as: string, name: string) => `${as} is ${name}.`,
+    someone: 'someone you cannot see',
+    asking: 'Asking the assistant…',
+    stopped: 'Stopped. This is not the whole answer.',
+    cut: 'Cut off at the length limit.',
+    cutToFit: 'Cut to fit a status line, which holds 2,000 characters.',
+    /** Said by the status line of the box when the answer is complete. */
+    ready: 'Suggestion ready',
+    /** A 400 from Accept: the request did not fit, and the server's words are not shown. */
+    acceptNotSaved: 'This text could not be saved as it is. Edit it, then try again.',
+    timedOutPartial: 'The provider took too long to answer. This is not the whole answer.',
+    stop: 'Stop',
+    edit: 'Edit',
+    doneEditing: 'Done editing',
+    copy: 'Copy',
+    askAgain: 'Ask again',
+    tryAgain: 'Try again',
+    discard: 'Discard',
+    copied: 'Copied',
+    copyFailed: 'Could not copy. Select the text and copy it by hand.',
+    settingsLink: 'Open the assistant’s settings',
+
+    // --- The settings page ---
+    title: 'Assistant',
+    intro: 'Drafts and summaries when someone asks. It has no tools and changes nothing.',
+    on: 'On',
+    off: 'Off',
+    what: 'The assistant’s settings',
+    provider: 'Provider',
+    adapter: 'API',
+    adapters: {
+      anthropic: 'Anthropic',
+      'openai-compatible': 'OpenAI-compatible',
+    },
+    adapterHint: 'A preset sets it. Change it for a server that speaks the other API.',
+    sourceInstall: 'This server’s default',
+    sourceOwn: 'A provider for this workspace',
+    preset: 'Preset',
+    presets: {
+      anthropic: 'Anthropic',
+      openai: 'OpenAI',
+      openrouter: 'OpenRouter',
+      ollama: 'Ollama on this machine',
+      other: 'Other',
+    },
+    presetServerNote:
+      'A model server on this server’s own machine or network is set by whoever runs the server, with ',
+    baseUrl: 'Base URL',
+    model: 'Model',
+    modelHint: 'The model’s name as the provider knows it. Test connection lists them.',
+    key: 'Key',
+    keyLabel: 'API key',
+    replace: 'Replace',
+    remove: 'Remove',
+    cancel: 'Cancel',
+    keyGoesOnSave: 'The key will be removed when you save.',
+    keyMissing: 'Add the key for this provider before turning it on.',
+    keyForOtherAddress: 'The saved key was for another address. Type the key again.',
+    noSecretsKeyBefore: 'This server cannot store a key, because ',
+    noSecretsKeyAfter:
+      ' is not set. A provider that needs no key, and the server’s default, still work.',
+    testing: 'Testing…',
+    listsModel: 'The provider answered. It lists this model.',
+    doesNotListModel: 'The provider answered. It does not list this model.',
+    listsModels: (count: number) =>
+      count === 0
+        ? 'The provider answered. It lists no models.'
+        : `The provider answered. It lists ${count} ${count === 1 ? 'model' : 'models'}: pick one below.`,
+    passed: 'Passed',
+    needsChanges: 'Needs changes',
+    failed: 'Failed',
+    status: (code: number) => `Status ${code}`,
+    pickModel: 'Pick a model',
+    pickModelNone: 'Pick one of the listed models',
+    whereTextGoes: 'Where the text goes',
+    nothingYet: 'Choose a provider and a base URL to see where the text goes.',
+    dailyCap: 'Daily cap',
+    used: (used: number, cap: number) => `${used} of ${cap} used today`,
+    serverAllows: (limit: number) => `This server allows at most ${limit} a day.`,
+    sharedCap:
+      'The server’s limit is shared by every workspace that uses its default. A higher number here does not count.',
+    whatItDoes: 'What it does',
+    /** What each feature of the assistant does and where it is, for every one that is built. */
+    features: {
+      catch_up: 'Catch me up, on an open card',
+      summarise_feedback: 'Summarise feedback, in the Testing header of a build',
+      translate_asset: 'Draft in <language>, on a language of a text asset in Marketing',
+      translate_post: 'Draft in…, on a post in Marketing',
+      draft_card: 'Draft a card, on a new item in the Inbox',
+      draft_reply: 'Draft a reply, on an item in the Inbox. Turnkeel sends nothing.',
+      draft_changelog: 'Draft changelog, on a release that has items',
+      draft_posts: 'Ask, in Posts: drafts posts into the queue as Draft',
+    } as Partial<Record<AssistantFeature, string>>,
+    cannot: 'It cannot approve, decide, pass a gate, send or publish. No agent can start it.',
+    turnOn: 'Turn on',
+    turnOff: 'Turn off',
+    save: 'Save',
+    saveWithoutTurningOn: 'Save without turning on',
+    saveAndTurnOn: (host: string) => `Save and turn on for ${host}`,
+    hostChanged: (host: string) =>
+      `The host is now ${host}. The assistant is off until you turn it on again.`,
+    demo: 'The demo workspace has no assistant. Remove the demo data and set it up in a workspace of your own.',
+    saved: 'Saved',
   },
 
   pwa: {
