@@ -2,7 +2,32 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Output } from '../launcher.js';
 import { createApi, type Api, type Fetch } from './api.js';
+import {
+  checkedUrl,
+  isLoopback,
+  plainUrl,
+  urlText,
+  checkTurnkeelFile,
+  CliError,
+  projectConfig,
+  readTurnkeelFile,
+  serverUrl,
+  tokenOf,
+  underTurnkeel,
+  type ProjectConfig,
+} from './config.js';
+import {
+  appendGitignore,
+  assertNoLink,
+  blockingSettings,
+  planGitignore,
+  planInstall,
+  planRemove,
+  settingsFile,
+  writeSettings,
+} from './hooks.js';
 import { parseStepTemplate, TemplateError } from './templates.js';
+import { ensureTrusted } from './trust.js';
 
 /** What the client commands need from the process. Tests pass their own. */
 export interface ClientDeps {

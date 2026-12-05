@@ -1,4 +1,24 @@
 import type { LinkProps } from '@tanstack/react-router';
+import {
+  BookOpenIcon,
+  ChartColumnIcon,
+  FlaskConicalIcon,
+  HistoryIcon,
+  ImagesIcon,
+  InboxIcon,
+  LibraryIcon,
+  LinkIcon,
+  ListChecksIcon,
+  MegaphoneIcon,
+  PackageIcon,
+  RocketIcon,
+  ScaleIcon,
+  ShipIcon,
+  SquareKanbanIcon,
+  StoreIcon,
+  WalletIcon,
+  type LucideIcon,
+} from 'lucide-react';
 import type { WorkspaceAbilities } from '@/lib/permissions';
 import { messages } from '@/messages';
 

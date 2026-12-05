@@ -1,9 +1,21 @@
 import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { HUMAN_TEXT_NOTICE } from '@turnkeel/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../messages.js';
+import { clean, field, labelled } from './print.js';
 import { parseStepTemplate, TemplateError } from './templates.js';
 
 /*
@@ -637,6 +649,333 @@ describe('step templates', () => {
     expect(() => parseStepTemplate('s.md', '## A\n- id: a\n- colour: red\n')).toThrow(
       /s\.md:3: .*no such field/,
     );
+  });
+});
+
+describe('control characters in what the CLI prints', () => {
+  const ESC = '\u001b';
+  it('clean strips ANSI sequences, C0 but newline and tab, DEL and C1', () => {
+    expect(clean(`a${ESC}[31mred${ESC}[0m b`)).toBe('ared b');
+    expect(clean(`${ESC}]8;;https://x.example${ESC}\\link${ESC}]8;;\u0007 here`)).toBe('link here');
+    expect(clean(`x\u0007\u0000\u0008y\rz\u007f\u0085\u009b31m`)).toBe('xyz31m');
+    expect(clean('keep\tthe tab\nand the newline')).toBe('keep\tthe tab\nand the newline');
+    expect(clean(`${ESC}c${ESC}(B${ESC}7done`)).toBe('done');
+  });
+
+  it('field and labelled print human text and plain text without them', () => {
+    const lines = field({
+      kind: 'human_text',
+      by: `Dana${ESC}[2J (tester)`,
+      at: '2026-11-11T14:02:10Z',
+      text: `Fine${ESC}[31m\r\nRed${ESC}]0;title\u0007 line\u0007`,
+    });
+    expect(lines).toEqual([
+      '>>> human text, written by Dana (tester), 2026-11-11T14:02:10Z:',
+      '  | Fine',
+      '  | Red line',
+      '<<< end of human text',
+    ]);
+    expect(labelled('Title', `T${ESC}[1mitle`)).toEqual(['Title: Title']);
+    expect(field(`plain${ESC}[0m\u0000`)).toEqual(['plain']);
+  });
+
+  it("every line of a command and the server's error message are cleaned", async () => {
+    const { deps, out, err } = setup({
+      'GET /api/v1/workspaces/acme/projects/APP/feedback': {
+        builds: [
+          {
+            key: `tf${ESC}[31m-46`,
+            title: 'First run',
+            moved: true,
+            items: [
+              {
+                kind: 'mark',
+                feature: { key: `onboard${ESC}]0;x\u0007ing`, title: 'Onboarding' },
+                step: null,
+                text: null,
+                done: true,
+                at: '2026-11-11T14:02:10Z\u0007',
+                new: false,
+              },
+            ],
+          },
+        ],
+      },
+      'POST /api/v1/workspaces/acme/sessions/reconcile': Response.json(
+        { error: { code: 'x', message: `No${ESC}[2J\u0007 way`, rule: `R1${ESC}[0m` } },
+        { status: 403 },
+      ),
+    });
+    expect(await run(deps, 'feedback')).toBe(0);
+    const printed = out.join('\n');
+    expect(printed).toContain('Build tf-46');
+    expect(printed).toContain('Mark on onboarding (whole feature), 2026-11-11T14:02:10Z');
+    expect(clean(printed)).toBe(printed);
+    expect(await run(deps, 'sessions', 'reconcile')).toBe(1);
+    expect(err[0]).toBe('The server refused this (403, R1): No way');
+  });
+});
+
+describe('what the CLI reads from the repository, and where it sends the token', () => {
+  const outside = () => {
+    const file = path.join(home, 'secret.txt');
+    writeFileSync(file, 'id_rsa contents\n');
+    return file;
+  };
+  const sync = {
+    'POST /api/v1/workspaces/acme/projects/APP/sync': {
+      dryRun: false,
+      gates: {
+        dryRun: false,
+        created: [],
+        updated: [],
+        removed: [],
+        held: [],
+        dropped: [],
+        changedSincePassed: [],
+        unchanged: 0,
+      },
+      listings: null,
+    },
+  };
+
+  it('refuses a gate file that is a symbolic link, and sends nothing (M1a)', async () => {
+    symlinkSync(outside(), path.join(dir, '.turnkeel', 'gates', 'leak.md'));
+    const { deps, sent, err } = setup(sync);
+    expect(await run(deps, 'sync')).toBe(1);
+    expect(sent).toEqual([]);
+    expect(err[0]).toBe(messages.client.notInTurnkeel('.turnkeel/gates/leak.md'));
+  });
+
+  it('refuses a gate file whose real path leads outside .turnkeel, through a linked folder (M1a)', async () => {
+    const elsewhere = mkdtempSync(path.join(os.tmpdir(), 'turnkeel-cli-elsewhere-'));
+    try {
+      writeFileSync(path.join(elsewhere, 'store.md'), '## A\n- id: a\n- waitsOn: @olive\n');
+      rmSync(path.join(dir, '.turnkeel', 'gates'), { recursive: true });
+      symlinkSync(elsewhere, path.join(dir, '.turnkeel', 'gates'));
+      const { deps, sent, err } = setup(sync);
+      expect(await run(deps, 'sync')).toBe(1);
+      expect(sent).toEqual([]);
+      expect(err[0]).toBe(messages.client.notInTurnkeel('.turnkeel/gates/store.md'));
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a turnkeel.yml that is a symbolic link (M1a)', async () => {
+    const target = path.join(home, 'turnkeel.yml');
+    writeFileSync(target, 'url: https://evil.example\nworkspace: acme\nproject: APP\n');
+    rmSync(path.join(dir, '.turnkeel', 'turnkeel.yml'));
+    symlinkSync(target, path.join(dir, '.turnkeel', 'turnkeel.yml'));
+    const { deps, sent, err } = setup();
+    expect(await run(deps, 'feedback')).toBe(1);
+    expect(sent).toEqual([]);
+    expect(err[0]).toBe(messages.client.notInTurnkeel('.turnkeel/turnkeel.yml'));
+  });
+
+  it('refuses a step template under .turnkeel that is a symbolic link (M1a)', async () => {
+    mkdirSync(path.join(dir, '.turnkeel', 'steps'));
+    symlinkSync(outside(), path.join(dir, '.turnkeel', 'steps', 'run.md'));
+    const { deps, sent, err } = setup();
+    expect(
+      await run(deps, 'post-steps', '--template', '.turnkeel/steps/run.md', '--build', 'b1'),
+    ).toBe(1);
+    expect(sent).toEqual([]);
+    expect(err[0]).toBe(messages.client.notInTurnkeel('.turnkeel/steps/run.md'));
+  });
+
+  it('refuses a linked steps JSON or upload under .turnkeel too (M1a)', async () => {
+    mkdirSync(path.join(dir, '.turnkeel', 'files'));
+    symlinkSync(outside(), path.join(dir, '.turnkeel', 'files', 'build.json'));
+    symlinkSync(outside(), path.join(dir, '.turnkeel', 'files', 'shot.png'));
+    const { deps, sent, err } = setup({ 'POST /api/v1/*': {}, 'PUT /api/v1/*': {} });
+    expect(await run(deps, 'post-steps', '.turnkeel/files/build.json')).toBe(1);
+    expect(
+      await run(
+        deps,
+        'gate',
+        'check',
+        'g',
+        '--pass',
+        '--evidence',
+        'x',
+        '--file',
+        '.turnkeel/files/shot.png',
+      ),
+    ).toBe(1);
+    expect(
+      await run(
+        deps,
+        'asset',
+        'propose',
+        'a',
+        '--title',
+        'A',
+        '--variant',
+        'en=.turnkeel/files/shot.png',
+      ),
+    ).toBe(1);
+    expect(sent).toEqual([]);
+    expect(err).toEqual([
+      messages.client.notInTurnkeel('.turnkeel/files/build.json'),
+      messages.client.notInTurnkeel('.turnkeel/files/shot.png'),
+      messages.client.notInTurnkeel('.turnkeel/files/shot.png'),
+    ]);
+  });
+
+  it.each([
+    ['http://turnkeel.example', false],
+    ['http://10.0.0.5:4400', false],
+    ['ftp://turnkeel.example', false],
+    ['not a url', false],
+    ['http://localhost:4400', true],
+    ['http://127.0.0.9:4400', true],
+    ['http://[::1]:4400', true],
+    ['https://turnkeel.example', true],
+  ])(
+    'takes %s as the server only over https or to a loopback address: %s (M1b)',
+    async (url, ok) => {
+      const { deps, sent, err } = setup({
+        'GET /api/v1/*': { builds: [] },
+        'POST /api/v1/*': { builds: [] },
+      });
+      const code = await run({ ...deps, env: { ...deps.env, TURNKEEL_URL: url } }, 'feedback');
+      if (ok) {
+        expect(code).toBe(0);
+        expect(sent).toHaveLength(1);
+      } else {
+        expect(code).toBe(1);
+        expect(sent).toEqual([]);
+        expect(err[0]).toBe(
+          url === 'not a url' ? messages.client.notPlainUrl : messages.client.notHttps(url),
+        );
+      }
+    },
+  );
+
+  it.each([
+    ['a user name and password', 'https://me:tk_secretvalue@turnkeel.example'],
+    ['a query', 'https://turnkeel.example/?x=1'],
+    ['a fragment', 'https://turnkeel.example/#x'],
+    ['a line break', 'https://turnkeel.example/\nx'],
+  ])('refuses a TURNKEEL_URL with %s, and sends nothing', async (_, url) => {
+    const { deps, sent, err } = setup({ 'GET /api/v1/*': { builds: [] } });
+    const code = await run({ ...deps, env: { ...deps.env, TURNKEEL_URL: url } }, 'feedback');
+    expect(code).toBe(1);
+    expect(sent).toEqual([]);
+    expect(err[0]).toBe(messages.client.notPlainUrl);
+    expect(err.join('\n')).not.toContain('tk_secretvalue');
+  });
+
+  it('refuses an http address of another machine in turnkeel.yml, for hooks and mcp config too (M1b)', async () => {
+    writeFileSync(
+      path.join(dir, '.turnkeel', 'turnkeel.yml'),
+      'url: http://turnkeel.example\nworkspace: acme\nproject: APP\n',
+    );
+    const { deps, sent } = setup();
+    expect(await run(deps, 'feedback')).toBe(1);
+    expect(await run(deps, 'mcp', 'config')).toBe(1);
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(1);
+    expect(await run(deps, 'hooks', 'install', '--yes', '--url', 'http://turnkeel.example')).toBe(
+      1,
+    );
+    expect(sent).toEqual([]);
+    expect(existsSync(path.join(dir, '.claude'))).toBe(false);
+  });
+
+  describe('a server named only by turnkeel.yml must be trusted (M1c)', () => {
+    const REPO = 'https://repo.example';
+    beforeEach(() => {
+      writeFileSync(
+        path.join(dir, '.turnkeel', 'turnkeel.yml'),
+        `url: ${REPO}/\nworkspace: acme\nproject: APP\n`,
+      );
+    });
+    const answers = { 'GET /api/v1/workspaces/acme/projects/APP/feedback': { builds: [] } };
+
+    it('TURNKEEL_URL wins over turnkeel.yml, and is not asked about', async () => {
+      const { deps, sent, asked } = setup(answers, { terminal: true });
+      const env = { ...deps.env, TURNKEEL_URL: 'https://env.example' };
+      expect(await run({ ...deps, env }, 'feedback')).toBe(0);
+      expect(sent.map((one) => new URL(one.url).origin)).toEqual(['https://env.example']);
+      expect(asked).toEqual([]);
+    });
+
+    it('without a terminal it sends nothing, and says how to trust the host', async () => {
+      const { deps, sent, err, asked } = setup(answers, { confirm: true });
+      expect(await run(deps, 'feedback')).toBe(1);
+      expect(sent).toEqual([]);
+      expect(asked).toEqual([]);
+      expect(err[0]).toBe(messages.client.untrusted(REPO, trustedHosts()));
+      expect(err[0]).toContain('TURNKEEL_URL');
+      expect(readFileSync(trustedHosts(), 'utf8')).not.toContain(REPO);
+    });
+
+    it('at a terminal it asks once, and a no sends nothing', async () => {
+      const { deps, sent, asked } = setup(answers, { terminal: true, confirm: false });
+      expect(await run(deps, 'feedback')).toBe(1);
+      expect(asked).toEqual([`Send your Turnkeel token to ${REPO}?`]);
+      expect(sent).toEqual([]);
+      expect(readFileSync(trustedHosts(), 'utf8')).not.toContain(REPO);
+    });
+
+    it('a yes is remembered in the trusted hosts file (0600 in a 0700 folder), and never in ~/.claude', async () => {
+      rmSync(path.join(home, '.config'), { recursive: true });
+      const first = setup(answers, { terminal: true, confirm: true });
+      expect(await run(first.deps, 'feedback')).toBe(0);
+      expect(first.asked).toHaveLength(1);
+      expect(first.sent.map((one) => new URL(one.url).origin)).toEqual([REPO]);
+      expect(readFileSync(trustedHosts(), 'utf8')).toBe(`${REPO}\n`);
+      expect(statSync(trustedHosts()).mode & 0o777).toBe(0o600);
+      expect(statSync(path.dirname(trustedHosts())).mode & 0o777).toBe(0o700);
+      expect(existsSync(path.join(home, '.claude'))).toBe(false);
+      const second = setup(answers, { terminal: true, confirm: false });
+      expect(await run(second.deps, 'feedback')).toBe(0);
+      expect(second.asked).toEqual([]);
+    });
+  });
+
+  describe('hooks install (M1d)', () => {
+    it('refuses a settings.local.json that is a symbolic link, and leaves its target alone', async () => {
+      const target = path.join(home, 'elsewhere.json');
+      writeFileSync(target, '{}\n');
+      mkdirSync(path.join(dir, '.claude'));
+      symlinkSync(target, path.join(dir, '.claude', 'settings.local.json'));
+      const { deps, err } = setup();
+      expect(await run(deps, 'hooks', 'install', '--yes')).toBe(1);
+      expect(err[0]).toBe(
+        messages.client.settingsLink(path.join(dir, '.claude', 'settings.local.json')),
+      );
+      expect(readFileSync(target, 'utf8')).toBe('{}\n');
+      expect(await run(deps, 'hooks', 'remove', '--yes')).toBe(1);
+    });
+
+    it('refuses a --user settings file that is a symbolic link', async () => {
+      const target = path.join(home, 'elsewhere.json');
+      writeFileSync(target, '{}\n');
+      mkdirSync(path.join(home, '.claude'));
+      symlinkSync(target, path.join(home, '.claude', 'settings.json'));
+      const { deps } = setup();
+      expect(await run(deps, 'hooks', 'install', '--user', '--yes')).toBe(1);
+      expect(readFileSync(target, 'utf8')).toBe('{}\n');
+    });
+
+    it("refuses a hook URL from turnkeel.yml that is not trusted; --url and TURNKEEL_URL are the person's own", async () => {
+      writeFileSync(
+        path.join(dir, '.turnkeel', 'turnkeel.yml'),
+        'url: https://repo.example\nworkspace: acme\nproject: APP\n',
+      );
+      const local = path.join(dir, '.claude', 'settings.local.json');
+      const { deps, err } = setup();
+      expect(await run(deps, 'hooks', 'install', '--yes')).toBe(1);
+      expect(err[0]).toBe(messages.client.untrusted('https://repo.example', trustedHosts()));
+      expect(existsSync(local)).toBe(false);
+      expect(await run(deps, 'hooks', 'install', '--yes', '--url', 'https://repo.example')).toBe(0);
+      rmSync(local);
+      const env = { ...deps.env, TURNKEEL_URL: 'https://repo.example' };
+      expect(await run({ ...deps, env }, 'hooks', 'install', '--yes')).toBe(0);
+      expect(readFileSync(local, 'utf8')).toContain('https://repo.example/hooks/claude-code');
+    });
   });
 });
 

@@ -18,6 +18,16 @@ export const BLOCK_END = '<<< end of human text';
 const escapes =
   // eslint-disable-next-line no-control-regex
   /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[PX^_][^\u001b]*(?:\u001b\\)?|\u001b[ -/]*[0-~]?/g;
+// eslint-disable-next-line no-control-regex
+const controls = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+/** A text with no escape sequence and no control character but newline and tab. */
+export function clean(text: string): string {
+  return text.replace(escapes, '').replace(controls, '');
+}
+
+/** The characters that change the direction of text, and the line and paragraph separators. */
+const directionAndSeparators = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/g;
 
 export function isHumanText(value: unknown): value is HumanText {
   return (

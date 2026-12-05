@@ -2,6 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './support/fixtures.ts';
+import { callFrom, seed } from './support/cards.ts';
 import { linkFromMail } from './support/mail.ts';
 import { composeIsUp, startSignInServer } from './support/servers.ts';
 
