@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { messages } from './messages.js';
 import { launch, type LaunchDeps, type LaunchOptions } from './launcher.js';
 
 const fakeServer = fileURLToPath(new URL('./testing/fake-server.mjs', import.meta.url));

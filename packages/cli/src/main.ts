@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import os from 'node:os';
 import { createInterface } from 'node:readline';
 import manifest from '../package.json' with { type: 'json' };
 import { parseArgs } from './args.js';
@@ -6,6 +7,7 @@ import { openBrowser } from './browser.js';
 import { launch, type LaunchDeps, type Output } from './launcher.js';
 import { messages } from './messages.js';
 import { findServerEntry } from './server-entry.js';
+import { clientCommands, runClient, type ClientDeps } from './client/commands.js';
 
 export type { Output } from './launcher.js';
 
@@ -17,6 +19,21 @@ export interface MainDeps extends Omit<LaunchDeps, 'serverEntry'> {
   client?: Omit<ClientDeps, 'output' | 'env' | 'version' | 'openBrowser'>;
   /** Starts the importer process; a test passes its own. */
   startImporter?: ImportDeps['start'];
+}
+
+/**
+ * Asks a yes-or-no question at the terminal. Without a terminal the answer is no. The
+ * question goes to stderr, so stdout holds only what the command prints.
+ */
+function confirmAtTerminal(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return Promise.resolve(false);
+  const lines = createInterface({ input: process.stdin, output: process.stderr });
+  return new Promise((resolve) => {
+    lines.question(`${question} [y/N] `, (answer) => {
+      lines.close();
+      resolve(/^y(es)?$/i.test(answer.trim()));
+    });
+  });
 }
 
 /** Runs `claude agents --json --all` and gives its output. */
