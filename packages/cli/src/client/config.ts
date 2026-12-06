@@ -82,6 +82,70 @@ export function checkTurnkeelFile(root: string, file: string): void {
   if (!inside) throw refuse();
 }
 
+/** Reads a file under `.turnkeel/` once `checkTurnkeelFile` lets it through. */
+export function readTurnkeelFile(root: string, file: string): string {
+  checkTurnkeelFile(root, file);
+  return readFileSync(file, 'utf8');
+}
+
+/** Whether a path is inside the `.turnkeel` folder of `root`, by its name. */
+export function underTurnkeel(root: string, file: string): boolean {
+  const relative = path.relative(path.join(root, '.turnkeel'), file);
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+const readYml = (root: string) =>
+  parseTurnkeelYml(readTurnkeelFile(root, path.join(root, '.turnkeel', 'turnkeel.yml')));
+
+/** localhost, 127.0.0.0/8 and ::1: the addresses of this machine. */
+export function isLoopback(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '[::1]' ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
+}
+
+/**
+ * The server's address as a plain one, or null: no control character (a line break
+ * included) anywhere in it, and no user name, password, query or fragment. The answer is
+ * the parsed address, origin and path, with no slash at the end.
+ */
+export function plainUrl(raw: string): URL | null {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+    return null;
+  }
+  // `new URL` keeps a `?` or `#` with nothing after it out of `search` and `hash`.
+  if (raw.includes('?') || raw.includes('#')) return null;
+  return url;
+}
+
+/** A plain address, written back: origin and path, with no slash at the end. */
+export function urlText(url: URL): string {
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+}
+
+/**
+ * The server's address, if the token may go there: `https:`, or `http:` to a
+ * loopback address, and plain (`plainUrl`). Anything else is refused. The address is
+ * answered as `urlText` writes it.
+ */
+export function checkedUrl(raw: string): string {
+  const url = plainUrl(raw);
+  if (url === null) throw new CliError(messages.client.notPlainUrl);
+  const ok = url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback(url.hostname));
+  if (!ok) throw new CliError(messages.client.notHttps(urlText(url)));
+  return urlText(url);
+}
+
 /** The project this repository talks to. `TURNKEEL_URL` takes the place of `url`. */
 export function projectConfig(cwd: string, env: NodeJS.ProcessEnv): ProjectConfig {
   const root = findRoot(cwd);

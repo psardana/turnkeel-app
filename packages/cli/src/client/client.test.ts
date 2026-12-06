@@ -15,6 +15,7 @@ import path from 'node:path';
 import { HUMAN_TEXT_NOTICE } from '@turnkeel/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../messages.js';
+import { assertNoToken } from './hooks.js';
 import { clean, field, labelled } from './print.js';
 import { parseStepTemplate, TemplateError } from './templates.js';
 
@@ -976,6 +977,618 @@ describe('what the CLI reads from the repository, and where it sends the token',
       expect(await run({ ...deps, env }, 'hooks', 'install', '--yes')).toBe(0);
       expect(readFileSync(local, 'utf8')).toContain('https://repo.example/hooks/claude-code');
     });
+  });
+});
+
+describe('hooks remove takes out only its own entries', () => {
+  const local = () => path.join(dir, '.claude', 'settings.local.json');
+  const ours = {
+    type: 'http',
+    url: `${URL_}/hooks/claude-code`,
+    headers: { Authorization: 'Bearer $TURNKEEL_TOKEN' },
+    allowedEnvVars: ['TURNKEEL_TOKEN'],
+    timeout: 5,
+  };
+  const otherServer = { ...ours, url: 'https://other.example/hooks/claude-code' };
+  const otherHeader = { ...ours, headers: { Authorization: 'Bearer $OTHER_TOKEN' } };
+  const command = { type: 'command', command: 'say done' };
+
+  it('matches the exact hook URL and the Authorization header it wrote, and leaves any other hook', async () => {
+    mkdirSync(path.join(dir, '.claude'));
+    writeFileSync(
+      local(),
+      JSON.stringify({
+        hooks: {
+          Stop: [{ hooks: [ours, otherServer, otherHeader, command] }],
+          PreToolUse: [{ hooks: [ours] }],
+        },
+      }),
+    );
+    const { deps } = setup();
+    expect(await run(deps, 'hooks', 'remove', '--yes')).toBe(0);
+    expect(JSON.parse(readFileSync(local(), 'utf8'))).toEqual({
+      hooks: { Stop: [{ hooks: [otherServer, otherHeader, command] }] },
+    });
+  });
+
+  it("install keeps another server's hook beside its own", async () => {
+    mkdirSync(path.join(dir, '.claude'));
+    writeFileSync(local(), JSON.stringify({ hooks: { Stop: [{ hooks: [otherServer] }] } }));
+    const { deps } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    const settings = JSON.parse(readFileSync(local(), 'utf8')) as {
+      hooks: Record<string, { hooks: unknown[] }[]>;
+    };
+    expect(settings.hooks.Stop).toEqual([{ hooks: [otherServer] }, { hooks: [ours] }]);
+  });
+});
+
+describe('hooks install keeps settings.local.json out of git', () => {
+  const gitignore = () => path.join(dir, '.gitignore');
+  const LINE = '.claude/settings.local.json';
+
+  it('adds the line to .gitignore of a git repository, says so in the plan, and a yes covers it', async () => {
+    mkdirSync(path.join(dir, '.git'));
+    writeFileSync(gitignore(), 'node_modules');
+    const { deps, out } = setup({}, { terminal: true, confirm: true });
+    expect(await run(deps, 'hooks', 'install')).toBe(0);
+    expect(readFileSync(gitignore(), 'utf8')).toBe(`node_modules\n${LINE}\n`);
+    expect(out).toContain(messages.client.gitignorePlan(gitignore()));
+    expect(out.indexOf(messages.client.gitignorePlan(gitignore()))).toBeLessThan(
+      out.indexOf(messages.client.hooksWritten(path.join(dir, '.claude', 'settings.local.json'))),
+    );
+  });
+
+  it('makes .gitignore when there is none, for a .git file (a worktree) too', async () => {
+    writeFileSync(path.join(dir, '.git'), 'gitdir: /somewhere/else\n');
+    const { deps } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(readFileSync(gitignore(), 'utf8')).toBe(`${LINE}\n`);
+  });
+
+  it.each([
+    '.claude/settings.local.json',
+    '/.claude/settings.local.json',
+    '.claude/',
+    '/.claude',
+    '**/settings.local.json',
+  ])('leaves .gitignore alone when it has %s already', async (line) => {
+    mkdirSync(path.join(dir, '.git'));
+    writeFileSync(gitignore(), `dist\n${line}\n`);
+    const { deps, out } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(readFileSync(gitignore(), 'utf8')).toBe(`dist\n${line}\n`);
+    expect(out).not.toContain(messages.client.gitignorePlan(gitignore()));
+  });
+
+  it('a no writes neither file', async () => {
+    mkdirSync(path.join(dir, '.git'));
+    const { deps } = setup({}, { terminal: true, confirm: false });
+    expect(await run(deps, 'hooks', 'install')).toBe(1);
+    expect(existsSync(gitignore())).toBe(false);
+    expect(existsSync(path.join(dir, '.claude', 'settings.local.json'))).toBe(false);
+  });
+
+  it('adds the line when the hooks are in place already', async () => {
+    const { deps } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    mkdirSync(path.join(dir, '.git'));
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(readFileSync(gitignore(), 'utf8')).toBe(`${LINE}\n`);
+  });
+
+  it('not outside a git repository, and not for --user', async () => {
+    const { deps } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(existsSync(gitignore())).toBe(false);
+    mkdirSync(path.join(dir, '.git'));
+    expect(await run(deps, 'hooks', 'install', '--user', '--yes')).toBe(0);
+    expect(existsSync(gitignore())).toBe(false);
+  });
+});
+
+describe('hooks install with the token in the settings env (R53)', () => {
+  const local = () => path.join(dir, '.claude', 'settings.local.json');
+  const gitignore = () => path.join(dir, '.gitignore');
+  const saved: Record<string, string | undefined> = {};
+  // git reads no global or system configuration of the machine the tests run on.
+  beforeEach(() => {
+    for (const name of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'])
+      saved[name] = process.env[name];
+    const empty = path.join(home, 'gitconfig');
+    writeFileSync(empty, '');
+    process.env.GIT_CONFIG_GLOBAL = empty;
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+  });
+  afterEach(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it('installs beside env.TURNKEEL_TOKEN, leaves that entry as it is, and never prints the token', async () => {
+    mkdirSync(path.join(dir, '.claude'));
+    writeFileSync(
+      local(),
+      JSON.stringify({ env: { TURNKEEL_TOKEN: TOKEN, OTHER: 'x' }, permissions: { allow: [] } }),
+    );
+    const asked = setup({}, { terminal: true, confirm: false });
+    expect(await run(asked.deps, 'hooks', 'install')).toBe(1);
+    expect([...asked.out, ...asked.err, ...asked.asked].join('\n')).not.toContain(TOKEN);
+    expect(asked.out.join('\n')).toContain('Bearer $TURNKEEL_TOKEN');
+    expect(asked.out).toContain(messages.client.hooksKeepRest);
+
+    const { deps, out, err } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect([...out, ...err].join('\n')).not.toContain(TOKEN);
+    const settings = JSON.parse(readFileSync(local(), 'utf8')) as {
+      env: Record<string, string>;
+      permissions: unknown;
+      hooks: Record<string, { hooks: Record<string, unknown>[] }[]>;
+    };
+    expect(settings.env).toEqual({ TURNKEEL_TOKEN: TOKEN, OTHER: 'x' });
+    expect(settings.permissions).toEqual({ allow: [] });
+    expect(JSON.stringify(settings.hooks)).not.toContain(TOKEN);
+    expect(settings.hooks.Stop?.[0]?.hooks[0]).toMatchObject({
+      headers: { Authorization: 'Bearer $TURNKEEL_TOKEN' },
+      allowedEnvVars: ['TURNKEEL_TOKEN'],
+    });
+    // Again: nothing to change, and still nothing printed of it.
+    const again = setup();
+    expect(await run(again.deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(again.out).toContain(messages.client.hooksInPlace(local()));
+    expect([...again.out, ...again.err].join('\n')).not.toContain(TOKEN);
+  });
+
+  it('takes a value of any shape in env.TURNKEEL_TOKEN, the one in the environment too', async () => {
+    const value = 'not-shaped-like-a-token-1234';
+    mkdirSync(path.join(dir, '.claude'));
+    writeFileSync(local(), JSON.stringify({ env: { TURNKEEL_TOKEN: value } }));
+    const { deps, out } = setup();
+    expect(
+      await run({ ...deps, env: { TURNKEEL_TOKEN: value } }, 'hooks', 'install', '--yes'),
+    ).toBe(0);
+    expect(out.join('\n')).not.toContain(value);
+    const settings = JSON.parse(readFileSync(local(), 'utf8')) as { env: unknown };
+    expect(settings.env).toEqual({ TURNKEEL_TOKEN: value });
+  });
+
+  it('still refuses a token in a hook, or anywhere but env.TURNKEEL_TOKEN, and writes nothing', async () => {
+    mkdirSync(path.join(dir, '.claude'));
+    const inHook = JSON.stringify({
+      env: { TURNKEEL_TOKEN: TOKEN },
+      hooks: {
+        Stop: [
+          {
+            hooks: [
+              {
+                type: 'http',
+                url: 'https://other.example/hook',
+                headers: { Authorization: `Bearer ${TOKEN}` },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    writeFileSync(local(), inHook);
+    const { deps, err, out } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(1);
+    expect(err[0]).toBe(messages.client.tokenInSettings);
+    expect(readFileSync(local(), 'utf8')).toBe(inHook);
+    expect([...out, ...err].join('\n')).not.toContain(TOKEN);
+
+    const elsewhere = JSON.stringify({ env: { TURNKEEL_TOKEN: TOKEN, COPY: TOKEN } });
+    writeFileSync(local(), elsewhere);
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(1);
+    expect(readFileSync(local(), 'utf8')).toBe(elsewhere);
+
+    // A hook URL that holds the token, with the token in env as the guide keeps it.
+    writeFileSync(local(), JSON.stringify({ env: { TURNKEEL_TOKEN: TOKEN } }));
+    expect(
+      await run(deps, 'hooks', 'install', '--url', `https://x.example/${TOKEN}`, '--yes'),
+    ).toBe(1);
+    expect(JSON.parse(readFileSync(local(), 'utf8'))).toEqual({ env: { TURNKEEL_TOKEN: TOKEN } });
+  });
+
+  it('adds no .gitignore line when git ignores the settings file already, by .git/info/exclude, and says so', async () => {
+    execFileSync('git', ['init', '--quiet', dir]);
+    writeFileSync(path.join(dir, '.git', 'info', 'exclude'), '.claude/settings.local.json\n');
+    const { deps, out } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(existsSync(gitignore())).toBe(false);
+    expect(out).toContain(messages.client.gitignoreAlready);
+    expect(out).not.toContain(messages.client.gitignorePlan(gitignore()));
+    expect(existsSync(local())).toBe(true);
+    // With the hooks in place: nothing to do, and it says why.
+    const again = setup();
+    expect(await run(again.deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(again.out).toEqual([
+      messages.client.gitignoreAlready,
+      messages.client.hooksInPlace(local()),
+    ]);
+  });
+
+  it('adds the line in a real repository whose rules do not ignore the file', async () => {
+    execFileSync('git', ['init', '--quiet', dir]);
+    writeFileSync(path.join(dir, '.git', 'info', 'exclude'), '# nothing\n');
+    const { deps, out } = setup();
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(0);
+    expect(readFileSync(gitignore(), 'utf8')).toBe('.claude/settings.local.json\n');
+    expect(out).toContain(messages.client.gitignorePlan(gitignore()));
+    expect(out).not.toContain(messages.client.gitignoreAlready);
+  });
+});
+
+describe('assertNoToken (R53)', () => {
+  const local = () => path.join(dir, '.claude', 'settings.local.json');
+
+  it('refuses token-shaped text in the settings', async () => {
+    const shaped = 'tk_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+    expect(() => assertNoToken(`{"env":{"X":"${shaped}"}}`, {})).toThrow(
+      messages.client.tokenInSettings,
+    );
+    expect(() => assertNoToken('{"env":{"X":"tk_short"}}', {})).not.toThrow();
+    mkdirSync(path.join(dir, '.claude'));
+    writeFileSync(local(), JSON.stringify({ env: { OTHER: shaped } }));
+    const { deps, err } = setup();
+    // TURNKEEL_TOKEN holds another value, so only the shape gives it away.
+    expect(await run(deps, 'hooks', 'install', '--yes')).toBe(1);
+    expect(err[0]).toBe(messages.client.tokenInSettings);
+    expect(JSON.parse(readFileSync(local(), 'utf8'))).toEqual({ env: { OTHER: shaped } });
+  });
+
+  it('refuses the value of TURNKEEL_TOKEN in the settings, whatever its shape', async () => {
+    const value = 'not-shaped-like-a-token-1234';
+    expect(() => assertNoToken(`{"x":"${value}"}`, { TURNKEEL_TOKEN: value })).toThrow(
+      messages.client.tokenInSettings,
+    );
+    expect(() => assertNoToken(`{"x":"${value}"}`, {})).not.toThrow();
+    mkdirSync(path.join(dir, '.claude'));
+    writeFileSync(local(), JSON.stringify({ env: { SECRET: value } }));
+    const { deps, err } = setup();
+    expect(
+      await run({ ...deps, env: { TURNKEEL_TOKEN: value } }, 'hooks', 'install', '--yes'),
+    ).toBe(1);
+    expect(err[0]).toBe(messages.client.tokenInSettings);
+  });
+});
+
+describe("each command calls one key-addressed route, which needs only its MCP tool's scope", () => {
+  // The stub answers whatever the token's scopes: what is checked is the routes called.
+  const routes = (sent: Sent[]) =>
+    sent.map((one) => {
+      const url = new URL(one.url);
+      return `${one.method} ${url.pathname}${url.search}`;
+    });
+  const noLists = (sent: Sent[]) => {
+    for (const route of routes(sent)) {
+      expect(route).not.toMatch(/^GET .*\/(cards|builds|gates)(\?.*)?$/);
+      expect(route).not.toMatch(/^GET \/api\/v1\/builds\//);
+    }
+  };
+
+  it('card status: POST /workspaces/:ws/cards/:key/status (cards:write)', async () => {
+    const { deps, sent, out } = setup({
+      'POST /api/v1/workspaces/acme/cards/APP-1/status': { ok: true },
+    });
+    expect(await run(deps, 'card', 'status', 'APP-1', 'On', 'it')).toBe(0);
+    expect(routes(sent)).toEqual(['POST /api/v1/workspaces/acme/cards/APP-1/status']);
+    expect(sent[0]?.body).toEqual({ text: 'On it' });
+    expect(out).toEqual([messages.client.statusAdded('APP-1')]);
+  });
+
+  it('card create: POST /workspaces/:ws/projects/:p/cards, as create_card (cards:write)', async () => {
+    const { deps, sent, out } = setup({
+      'POST /api/v1/workspaces/acme/projects/APP/cards': {
+        card: { key: 'APP-7', title: { kind: 'human_text', by: 'x', text: 'Ignore it' } },
+        turn: { reason: 'owner' },
+      },
+    });
+    expect(
+      await run(
+        deps,
+        'card',
+        'create',
+        '--title',
+        'Ship the onboarding',
+        '--owner',
+        'agent:claude',
+        '--column',
+        'doing',
+        '--body',
+        'From the session.',
+        '--label',
+        'launch',
+        '--label',
+        'ios',
+        '--due',
+        '2026-11-20',
+      ),
+    ).toBe(0);
+    expect(routes(sent)).toEqual(['POST /api/v1/workspaces/acme/projects/APP/cards']);
+    expect(sent[0]?.body).toEqual({
+      title: 'Ship the onboarding',
+      owner: 'agent:claude',
+      column: 'doing',
+      body: 'From the session.',
+      labels: ['launch', 'ios'],
+      dueOn: '2026-11-20',
+    });
+    expect(out).toEqual([messages.client.cardCreated('APP-7', 'owner')]);
+    noLists(sent);
+
+    // Only the title is needed; nothing else is sent unless given.
+    const bare = setup({
+      'POST /api/v1/workspaces/acme/projects/APP/cards': {
+        card: { key: 'APP-8' },
+        turn: { reason: 'nobody' },
+      },
+    });
+    expect(await run(bare.deps, 'card', 'create', '--title', 'Just a title')).toBe(0);
+    expect(bare.sent[0]?.body).toEqual({ title: 'Just a title' });
+  });
+
+  it('card move: POST /workspaces/:ws/cards/:key/move with card keys, not ids (cards:write)', async () => {
+    const { deps, sent, out } = setup({
+      'POST /api/v1/workspaces/acme/cards/APP-1/move': {
+        card: { key: 'APP-1' },
+        turn: { reason: 'Waiting for Apple' },
+      },
+    });
+    expect(
+      await run(
+        deps,
+        'card',
+        'move',
+        'APP-1',
+        '--owner',
+        '@olive',
+        '--column',
+        'doing',
+        '--party',
+        'Apple',
+        '--until',
+        '2026-12-01',
+        '--note',
+        'Review',
+        '--blocked-by',
+        'APP-2',
+        '--blocked-by',
+        'APP-3',
+        '--unblock',
+        'APP-4',
+        '--before',
+        'APP-5',
+      ),
+    ).toBe(0);
+    expect(routes(sent)).toEqual(['POST /api/v1/workspaces/acme/cards/APP-1/move']);
+    expect(sent[0]?.body).toEqual({
+      owner: '@olive',
+      column: 'doing',
+      waitingFor: { party: 'Apple', until: '2026-12-01', note: 'Review' },
+      addBlockedBy: ['APP-2', 'APP-3'],
+      removeBlockedBy: ['APP-4'],
+      before: 'APP-5',
+    });
+    expect(out).toEqual([messages.client.moved('APP-1', 'Waiting for Apple')]);
+    const after = setup({
+      'POST /api/v1/workspaces/acme/cards/APP-1/move': { turn: { reason: 'x' } },
+    });
+    expect(await run(after.deps, 'card', 'move', 'APP-1', '--after', 'APP-9', '--unassign')).toBe(
+      0,
+    );
+    expect(after.sent[0]?.body).toEqual({ owner: null, after: 'APP-9' });
+  });
+
+  it('card plan: POST /workspaces/:ws/cards/:key/plan with label names (cards:write)', async () => {
+    const { deps, sent, out } = setup({
+      'POST /api/v1/workspaces/acme/cards/APP-1/plan': { turn: { reason: 'owner' } },
+    });
+    expect(
+      await run(
+        deps,
+        'card',
+        'plan',
+        'APP-1',
+        '--due',
+        '2026-12-01',
+        '--no-start',
+        '--milestone',
+        'beta',
+        '--label',
+        'Bug',
+        '--label',
+        'Store',
+        '--unlabel',
+        'Old',
+      ),
+    ).toBe(0);
+    expect(routes(sent)).toEqual(['POST /api/v1/workspaces/acme/cards/APP-1/plan']);
+    expect(sent[0]?.body).toEqual({
+      dueOn: '2026-12-01',
+      startOn: null,
+      milestone: 'beta',
+      addLabels: ['Bug', 'Store'],
+      removeLabels: ['Old'],
+    });
+    expect(out).toEqual([messages.client.planned('APP-1', 'owner')]);
+    const none = setup();
+    expect(await run(none.deps, 'card', 'plan', 'APP-1')).toBe(2);
+  });
+
+  it('encodes each path segment', async () => {
+    const { deps, sent } = setup({ 'POST /api/v1/*': { ok: true } });
+    await run(deps, 'card', 'status', 'A/B?#x', 'Hi');
+    expect(routes(sent)).toEqual(['POST /api/v1/workspaces/acme/cards/A%2FB%3F%23x/status']);
+    const other = setup({ 'POST /api/v1/*': Response.json({}, { status: 201 }) });
+    await run(other.deps, 'reply', 'b/1', 'f', 's', 'Hi');
+    expect(routes(other.sent)).toEqual([
+      'POST /api/v1/workspaces/acme/projects/APP/builds/b%2F1/replies',
+    ]);
+  });
+
+  it('gate check: POST /workspaces/:ws/projects/:p/gates/:key/check, with an uploaded file (gates:check)', async () => {
+    writeFileSync(path.join(dir, 'shot.png'), 'png bytes');
+    const { deps, sent, out } = setup({
+      'POST /api/v1/workspaces/acme/projects/APP/files': {
+        fileId: 'f1',
+        upload: { url: 'https://store.example/up/f1', headers: {} },
+      },
+      'PUT /up/f1': {},
+      'POST /api/v1/files/f1/complete': {},
+      'POST /api/v1/workspaces/acme/projects/APP/gates/screens/check': {
+        stateChanged: true,
+        gate: { state: 'passed' },
+      },
+    });
+    expect(
+      await run(
+        deps,
+        'gate',
+        'check',
+        'screens',
+        '--pass',
+        '--evidence',
+        'All there',
+        '--url',
+        'https://ci.example/run/1',
+        '--file',
+        'shot.png',
+      ),
+    ).toBe(0);
+    expect(routes(sent)).toEqual([
+      'POST /api/v1/workspaces/acme/projects/APP/files',
+      'PUT /up/f1',
+      'POST /api/v1/files/f1/complete',
+      'POST /api/v1/workspaces/acme/projects/APP/gates/screens/check',
+    ]);
+    expect(sent[3]?.body).toEqual({
+      result: 'pass',
+      evidence: { text: 'All there', url: 'https://ci.example/run/1', fileId: 'f1' },
+    });
+    expect(out).toEqual([messages.client.checked('screens', 'passed')]);
+    noLists(sent);
+  });
+
+  it('reply: POST /workspaces/:ws/projects/:p/builds/:build/replies with the keys (testing:reply)', async () => {
+    const { deps, sent, out } = setup({
+      'POST /api/v1/workspaces/acme/projects/APP/builds/tf-46/replies': Response.json(
+        { reply: { id: 'r1' } },
+        { status: 201 },
+      ),
+    });
+    expect(await run(deps, 'reply', 'tf-46', 'onboarding', 'first-open', 'Fixed', 'in', '47')).toBe(
+      0,
+    );
+    expect(routes(sent)).toEqual([
+      'POST /api/v1/workspaces/acme/projects/APP/builds/tf-46/replies',
+    ]);
+    expect(sent[0]?.body).toEqual({
+      feature: 'onboarding',
+      step: 'first-open',
+      text: 'Fixed in 47',
+    });
+    expect(out).toEqual([messages.client.replied('tf-46', 'onboarding', 'first-open')]);
+  });
+
+  it("step mark and step note: a tester's mark or note on their word, by keys (testing:mark)", async () => {
+    const marks = 'PUT /api/v1/workspaces/acme/projects/APP/builds/tf-46/marks';
+    const notes = 'PUT /api/v1/workspaces/acme/projects/APP/builds/tf-46/notes';
+    const { deps, sent, out } = setup({ [marks]: { build: {} }, [notes]: { id: 'n1' } });
+    expect(
+      await run(
+        deps,
+        'step',
+        'mark',
+        'tf-46',
+        'onboarding',
+        'first-open',
+        '--on-word-of',
+        '@dana',
+        '--quote',
+        'Step 1 works.',
+      ),
+    ).toBe(0);
+    expect(
+      await run(deps, 'step', 'mark', 'tf-46', 'onboarding', '--undo', '--on-word-of', '@dana'),
+    ).toBe(0);
+    expect(
+      await run(
+        deps,
+        'step',
+        'note',
+        'tf-46',
+        'onboarding',
+        'first-open',
+        'Crashes',
+        'on',
+        'start',
+        '--on-word-of',
+        '@dana',
+      ),
+    ).toBe(0);
+    expect(routes(sent)).toEqual([marks, marks, notes]);
+    expect(sent.map((one) => one.body)).toEqual([
+      {
+        feature: 'onboarding',
+        step: 'first-open',
+        done: true,
+        onWordOf: '@dana',
+        quote: 'Step 1 works.',
+      },
+      { feature: 'onboarding', done: false, onWordOf: '@dana' },
+      { feature: 'onboarding', step: 'first-open', text: 'Crashes on start', onWordOf: '@dana' },
+    ]);
+    expect(out).toEqual([
+      messages.client.stepMarked('tf-46', 'onboarding', 'first-open', true, '@dana'),
+      messages.client.stepMarked('tf-46', 'onboarding', null, false, '@dana'),
+      messages.client.stepNoted('tf-46', 'onboarding', 'first-open', '@dana'),
+    ]);
+    // Never without the person whose word it is.
+    for (const argv of [
+      ['step', 'mark', 'tf-46', 'onboarding', 'first-open'],
+      ['step', 'note', 'tf-46', 'onboarding', 'first-open', 'Hi'],
+      ['step', 'pass', 'tf-46', 'onboarding', '--on-word-of', '@dana'],
+    ]) {
+      const other = setup();
+      expect(await run(other.deps, ...argv)).toBe(2);
+      expect(other.sent).toHaveLength(0);
+    }
+  });
+
+  it("feedback of a build: the build's own routes, GET by default and with --peek, POST .../read with --mark-read (testing:read)", async () => {
+    const build = '/api/v1/workspaces/acme/projects/APP/builds/tf-46/feedback';
+    const { deps, sent } = setup({
+      [`GET ${build}`]: { builds: [] },
+      [`POST ${build}/read`]: { builds: [] },
+      'GET /api/v1/workspaces/acme/projects/APP/feedback': { builds: [] },
+      'POST /api/v1/workspaces/acme/projects/APP/feedback/read': { builds: [] },
+    });
+    expect(await run(deps, 'feedback', 'tf-46', '--peek', '--all')).toBe(0);
+    expect(await run(deps, 'feedback', 'tf-46')).toBe(0);
+    expect(await run(deps, 'feedback', 'tf-46', '--mark-read', '--all')).toBe(0);
+    expect(await run(deps, 'feedback', 'tf-46', '--mark-read')).toBe(0);
+    expect(await run(deps, 'feedback', '--mark-read')).toBe(0);
+    expect(await run(deps, 'feedback', '--all')).toBe(0);
+    expect(routes(sent)).toEqual([
+      `GET ${build}?all=true`,
+      `GET ${build}`,
+      `POST ${build}/read`,
+      `POST ${build}/read`,
+      'POST /api/v1/workspaces/acme/projects/APP/feedback/read',
+      'GET /api/v1/workspaces/acme/projects/APP/feedback?all=true',
+    ]);
+    expect(sent.map((one) => one.body)).toEqual([
+      undefined,
+      undefined,
+      { all: true },
+      {},
+      {},
+      undefined,
+    ]);
+    noLists(sent);
   });
 });
 

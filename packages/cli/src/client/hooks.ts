@@ -1,5 +1,16 @@
 import { execFileSync } from 'node:child_process';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeSync,
+} from 'node:fs';
 import path from 'node:path';
+import { TOKEN_VARIABLE, hookEventNames, httpHookEntry, tokenLike } from '@turnkeel/protocol';
 import { messages } from '../messages.js';
 import { CliError } from './config.js';
 
@@ -31,6 +42,17 @@ const isLink = (file: string) => {
     return false;
   }
 };
+
+/**
+ * Refuses a settings file that is a symbolic link, and, for a repository's own file,
+ * a `.claude` folder that is one, so a repository cannot point the write elsewhere.
+ */
+export function assertNoLink(file: string, options: { user: boolean }): void {
+  const folder = path.dirname(file);
+  if (isLink(file) || (!options.user && isLink(folder))) {
+    throw new CliError(messages.client.settingsLink(isLink(file) ? file : folder));
+  }
+}
 
 function readSettings(file: string): Json {
   if (!existsSync(file)) return {};
@@ -215,6 +237,59 @@ export function planRemove(
   // Nothing of ours in it: the file stays as it is, however it is laid out.
   if (JSON.stringify(kept) === JSON.stringify(settings)) return { before, after: before };
   return { before, after: `${JSON.stringify(kept, null, 2)}\n` };
+}
+
+/** The line `hooks install` adds to `.gitignore`. */
+export const IGNORE_LINE = '.claude/settings.local.json';
+
+/** Whether a line of `.gitignore` already keeps `.claude/settings.local.json` out. */
+function ignoresSettings(raw: string): boolean {
+  const line = raw.trim();
+  if (line === '' || line.startsWith('#') || line.startsWith('!')) return false;
+  if (line === 'settings.local.json' || line === '**/settings.local.json') return true;
+  const pattern = line
+    .replace(/^\//, '')
+    .replace(/^\*\*\//, '')
+    .replace(/\/(\*\*?)?$/, '');
+  return pattern === '.claude' || pattern === IGNORE_LINE;
+}
+
+/**
+ * Whether git ignores the settings file in `dir` already, by any rule it reads: a
+ * `.gitignore` anywhere on the way, `.git/info/exclude` or the global excludes file.
+ * A file git tracks is not ignored, whatever the rules say. True or false from `git
+ * check-ignore`; null when git cannot say, as
+ * outside a working tree or without git, and then the `.gitignore` lines decide. git
+ * runs with the file system monitor off, so no program a repository names runs.
+ */
+export function gitIgnoresSettings(dir: string): boolean | null {
+  try {
+    execFileSync(
+      'git',
+      ['-C', dir, '-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', IGNORE_LINE],
+      { stdio: 'ignore' },
+    );
+    return true;
+  } catch (error) {
+    // check-ignore exits with 1 when the path is not ignored, and with 128 when it cannot tell.
+    return (error as { status?: number }).status === 1 ? false : null;
+  }
+}
+
+/**
+ * In a git repository (a `.git` folder or file in `dir`) where nothing keeps the
+ * settings file out yet, the `.gitignore` and the text to append to it. `ignored` when git
+ * ignores it already by another rule, and null outside a repository or when
+ * `.gitignore` has a line for it.
+ */
+export function planGitignore(dir: string): { file: string; append: string } | 'ignored' | null {
+  if (!existsSync(path.join(dir, '.git'))) return null;
+  const file = path.join(dir, '.gitignore');
+  if (isLink(file)) throw new CliError(messages.client.settingsLink(file));
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (text.split(/\r?\n/).some(ignoresSettings)) return null;
+  if (gitIgnoresSettings(dir) === true) return 'ignored';
+  return { file, append: `${text === '' || text.endsWith('\n') ? '' : '\n'}${IGNORE_LINE}\n` };
 }
 
 /** Appends to `.gitignore`, never through a symbolic link. */
