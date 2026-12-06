@@ -3,6 +3,12 @@ import { roleTable } from './role-table.js';
 import { can, canReach } from './can.js';
 import { allow, hide, notBuilt, type Decision } from './decision.js';
 import { messages } from './messages.js';
+import {
+  effectiveProjectRole,
+  membershipIn,
+  type AgentPrincipal,
+  type Principal,
+} from './principal.js';
 
 /** The part of an event that decides who may see it. */
 export interface EventToRead {
@@ -268,6 +274,57 @@ function replyReach(principal: Principal, event: EventToRead): Decision {
       (id) => typeof id === 'string' && id.toLowerCase() === principal.userId.toLowerCase(),
     );
   return wrote ? can(principal, 'build.read', where) : hide();
+}
+
+/**
+ * An `import.item` is read as the ordinary events of the row it wrote are
+ * read, by its subject: a card (and its status lines) under `card.read`, a party as a
+ * rename of one, an agent under `agent.read`, a build's rows by the rules of Testing, an
+ * asset's under `asset.read`, a post under `post.read`, a link group or a link under
+ * `link.read`, a cost line under `money.read`, and a file under the read action of what
+ * it is attached to.
+ */
+function importEventReach(principal: Principal, event: EventToRead): Decision {
+  const where = { workspaceId: event.workspaceId, projectId: event.projectId };
+  const inProjectOnly = (action: Parameters<typeof inProject>[1]) =>
+    inProject(principal, action, event);
+  switch (event.subject?.type) {
+    case 'card':
+      return event.projectId === null ? hide() : can(principal, 'card.read', where);
+    case 'party':
+      return partyEventReach(principal, event.workspaceId);
+    case 'agent':
+      return can(principal, 'agent.read', { workspaceId: event.workspaceId });
+    case 'build':
+    case 'feature':
+    case 'step': {
+      if (event.projectId === null) return hide();
+      const place = { workspaceId: event.workspaceId, projectId: event.projectId };
+      if (event.data?.object === 'step_reply') return replyReach(principal, event);
+      const owner = event.subject.owner;
+      return owner !== undefined && owner.kind === 'user'
+        ? can(principal, 'step.notes.read', { ...place, ownerId: owner.id })
+        : can(principal, 'build.read', place);
+    }
+    case 'asset':
+    case 'asset_group':
+      return inProjectOnly('asset.read');
+    case 'post':
+      return inProjectOnly('post.read');
+    case 'link_group':
+    case 'link':
+      return can(principal, 'link.read', where);
+    case 'cost_line':
+      return can(principal, 'money.read', where);
+    case 'file':
+      return event.data?.purpose === 'asset_variant'
+        ? inProjectOnly('asset.read')
+        : event.data?.purpose === 'post_media'
+          ? inProjectOnly('post.read')
+          : hide();
+    default:
+      return hide();
+  }
 }
 
 /**

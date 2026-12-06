@@ -185,6 +185,12 @@ export type {
 } from './resource.js';
 export { roleTable, type Level, type RoleRule } from './role-table.js';
 export {
+  assistantFeatureTable,
+  canUseFeature,
+  catchUpReadsHistory,
+  isFeatureBuilt,
+} from './assistant.js';
+export {
   eventMatches,
   isRunMissed,
   isRunOpen,

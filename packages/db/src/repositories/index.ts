@@ -16,6 +16,7 @@ import {
   gatesRepository,
 } from './items.js';
 import { agentSessionsRepository } from './sessions.js';
+import { assistantCallsRepository, assistantSettingsRepository } from './assistant.js';
 
 /**
  * The repositories of one workspace. This is the only way to reach them, and it
@@ -116,6 +117,7 @@ export type {
   NewGate,
 } from './items.js';
 export type { AgentSessionPatch, NewAgentSession } from './sessions.js';
+export type { AssistantCallEnd, AssistantSettingsValues, NewAssistantCall } from './assistant.js';
 export type {
   DocBriefRow,
   DocRow,

@@ -701,6 +701,53 @@ export async function createUser(
 }
 
 /**
+ * R70: takes one call of the install's daily limit for `day`, under the lock of that
+ * day's row, so the workspaces that use the default make, all together, no more calls a
+ * day than `limit`. False, and nothing taken, when the limit is reached. Run it in the
+ * transaction that records the call: a refusal later in it gives the call back.
+ */
+export async function takeInstallCall(
+  executor: Executor,
+  day: string,
+  limit: number,
+): Promise<boolean> {
+  if (limit < 1) return false;
+  const rows = await executor
+    .insert(assistantInstallUsage)
+    .values({ day, calls: 1 })
+    .onConflictDoUpdate({
+      target: assistantInstallUsage.day,
+      set: { calls: sql`${assistantInstallUsage.calls} + 1` },
+      setWhere: sql`${assistantInstallUsage.calls} < ${limit}`,
+    })
+    .returning({ calls: assistantInstallUsage.calls });
+  return rows.length > 0;
+}
+
+/** How many calls the install's default made on `day`, for all workspaces together. */
+export async function installCallsOn(executor: Executor, day: string): Promise<number> {
+  const rows = await executor
+    .select({ calls: assistantInstallUsage.calls })
+    .from(assistantInstallUsage)
+    .where(eq(assistantInstallUsage.day, day));
+  return rows[0]?.calls ?? 0;
+}
+
+/**
+ * The assistant calls still `running` that started before `before`, in every workspace:
+ * what a stopped server left open, which the job closes.
+ */
+export async function runningAssistantCalls(
+  executor: Executor,
+  before: Date,
+): Promise<{ id: string; workspaceId: string }[]> {
+  return executor
+    .select({ id: assistantCalls.id, workspaceId: assistantCalls.workspaceId })
+    .from(assistantCalls)
+    .where(and(eq(assistantCalls.outcome, 'running'), lt(assistantCalls.startedAt, before)));
+}
+
+/**
  * The workspaces that are not deleted and have a recurrence rule that is neither paused
  * nor removed: what the recurrence job looks at.
  */

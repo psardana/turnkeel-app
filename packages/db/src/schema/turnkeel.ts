@@ -1458,6 +1458,108 @@ export const decisions = pgTable(
   ],
 );
 
+// --- The assistant ---------------------------------------------------------------------
+
+/**
+ * A workspace's settings for the assistant. One row per workspace, made the
+ * first time someone saves the page; a workspace without one has the assistant off.
+ * `api_key` holds the key sealed with the secrets key, bound to this row, the provider
+ * and the base URL (`apps/server/src/secrets`), never the key itself.
+ */
+export const assistantSettings = pgTable(
+  'assistant_settings',
+  {
+    workspaceId: uuid('workspace_id')
+      .primaryKey()
+      .references(() => workspaces.id),
+    source: text('source').$type<AssistantSource>().notNull().default('install'),
+    provider: text('provider').$type<AssistantProvider>(),
+    baseUrl: text('base_url'),
+    model: text('model'),
+    apiKey: text('api_key'),
+    onForHost: text('on_for_host'),
+    dailyCap: integer('daily_cap').notNull().default(100),
+    ...audit(),
+  },
+  (table) => [
+    check('assistant_settings_source_check', sql`${table.source} in ('install', 'own')`),
+    check(
+      'assistant_settings_provider_check',
+      sql`${table.provider} is null or ${table.provider} in ('anthropic', 'openai-compatible')`,
+    ),
+    check('assistant_settings_daily_cap_check', sql`${table.dailyCap} between 1 and 10000`),
+  ],
+);
+
+/**
+ * One assistant call that was started. Written as `running` when the call
+ * starts and completed when it ends, with its `assistant.called` event. It never holds
+ * the prompt, the answer or the provider's words. It is what the cap counts.
+ */
+export const assistantCalls = pgTable(
+  'assistant_calls',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    feature: text('feature').$type<AssistantFeature>().notNull(),
+    subjectType: text('subject_type').$type<AssistantSubjectType>().notNull(),
+    subjectId: uuid('subject_id').notNull(),
+    locale: text('locale'),
+    provider: text('provider').$type<AssistantProvider>().notNull(),
+    host: text('host').notNull(),
+    model: text('model').notNull(),
+    /** True when the call used the install's default, which has one count for the install. */
+    viaInstall: boolean('via_install').notNull(),
+    startedBy: uuid('started_by')
+      .notNull()
+      .references(() => user.id),
+    startedAt: at('started_at').notNull(),
+    endedAt: at('ended_at'),
+    outcome: text('outcome').$type<AssistantOutcome>().notNull(),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    truncated: boolean('truncated').notNull().default(false),
+    inputCut: boolean('input_cut').notNull().default(false),
+    /** True when some text of the answer reached the page; only such a call can mark a save. */
+    textReturned: boolean('text_returned').notNull().default(false),
+    /** When a save named this call and got the draft mark. A call marks at most one save. */
+    markedAt: at('marked_at'),
+  },
+  (table) => [
+    index('assistant_calls_workspace_started_idx').on(table.workspaceId, table.startedAt),
+    index('assistant_calls_running_idx')
+      .on(table.startedAt)
+      .where(sql`${table.outcome} = 'running'`),
+    check(
+      'assistant_calls_outcome_check',
+      sql`${table.outcome} in ('running', 'ok', 'stopped', 'refused', 'timed_out', 'interrupted')`,
+    ),
+    check(
+      'assistant_calls_ended_check',
+      sql`(${table.outcome} = 'running') = (${table.endedAt} is null)`,
+    ),
+  ],
+);
+
+/**
+ * The calls made with the install's default on one day, by the server's date, for all
+ * workspaces together. One row a day; a call takes its place under the row's lock.
+ * It belongs to no workspace, because the install's limit is one count for all of them.
+ */
+export const assistantInstallUsage = pgTable(
+  'assistant_install_usage',
+  {
+    day: date('day', { mode: 'string' }).primaryKey(),
+    calls: integer('calls').notNull(),
+  },
+  (table) => [check('assistant_install_usage_calls_check', sql`${table.calls} >= 0`)],
+);
+
 /** A run of a routine: made by the job, started and finished by its agent. */
 export const routineRuns = pgTable(
   'routine_runs',

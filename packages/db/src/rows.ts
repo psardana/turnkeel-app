@@ -118,6 +118,8 @@ export type AssetVariantRow = typeof assetVariants.$inferSelect;
 export type AssetDecisionRow = typeof assetDecisions.$inferSelect;
 export type AssetNoteRow = typeof assetNotes.$inferSelect;
 export type DecisionRow = typeof decisions.$inferSelect;
+export type AssistantSettingsRow = typeof assistantSettings.$inferSelect;
+export type AssistantCallRow = typeof assistantCalls.$inferSelect;
 
 /** Who writes a row, and when. `at` is the server's clock unless given. */
 export interface Stamp {
