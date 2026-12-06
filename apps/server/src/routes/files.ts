@@ -1,5 +1,6 @@
 import { declareFileRequestSchema } from '@turnkeel/protocol';
 import type { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv } from '../http/context.js';
 import { contextOf, type AppDeps } from '../http/deps.js';
 import { HttpError, notFound } from '../http/errors.js';

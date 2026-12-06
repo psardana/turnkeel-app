@@ -179,6 +179,37 @@ const linkReadAction = {
   build: 'build.read',
 } as const satisfies Record<SessionLinkKind, string>;
 
+/** A state that counts toward an agent's open sessions: neither done nor dismissed. */
+const isOpen = (state: SessionState) => state !== 'done' && state !== 'dismissed';
+
+/**
+ * Refuses a report that would make a new session or open one again past the limits:
+ * at most 200 open sessions per agent, and 60 new sessions per token a minute.
+ * The hook receiver still answers 204; reconcile skips the entry; `report_session` is 429.
+ */
+async function checkSessionLimits(
+  ctx: ServiceContext,
+  repos: Repositories,
+  agentId: string,
+  input: { opening: boolean; creating: boolean; at: Date },
+): Promise<void> {
+  // One writer at a time counts, so two reports cannot both take the last place.
+  await repos.workspace.lock();
+  if (input.opening && (await repos.sessions.countOpen(agentId)) >= OPEN_SESSIONS_PER_AGENT) {
+    throw new HttpError('too_many_requests', messages.items.tooManyOpenSessions);
+  }
+  const { tokenId } = ctx.caller;
+  if (input.creating && tokenId !== null) {
+    const since = new Date(input.at.getTime() - 60_000);
+    if (
+      (await repos.sessions.countCreatedByTokenSince(tokenId, since)) >=
+      NEW_SESSIONS_PER_TOKEN_MINUTE
+    ) {
+      throw new HttpError('too_many_requests', messages.items.tooManyNewSessions);
+    }
+  }
+}
+
 /**
  * Applies one report to the session of an agent and its own id, in a transaction: makes
  * the session on the first report and appends `session.started`, writes a visible change

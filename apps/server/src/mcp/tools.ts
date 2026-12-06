@@ -40,6 +40,7 @@ import {
   finishRoutineRunRequestSchema,
   appMetricsQuerySchema,
 } from '@turnkeel/protocol';
+import { tools, toolVisible, type ToolName, type ToolOutcome } from '@turnkeel/mcp';
 import type { WorkspaceRow } from '@turnkeel/db';
 import { HttpError, notFound } from '../http/errors.js';
 import { runKeyedWrite } from '../http/idempotency.js';
@@ -47,6 +48,18 @@ import { parseBody } from '../http/validate.js';
 import { messages } from '../messages.js';
 import * as assets from '../services/assets.js';
 import * as builds from '../services/builds.js';
+import {
+  addStatusByKey,
+  cardIdOf,
+  checkGateByKey,
+  feedbackOfBuildKey,
+  moveCardByKey,
+  replyByKeys,
+  markByKeys,
+  noteByKeys,
+  checkKeptMarkByKeys,
+  checkKeptNoteByKeys,
+} from '../services/by-key.js';
 import * as cards from '../services/cards.js';
 import * as decisions from '../services/decisions.js';
 import * as gates from '../services/gates.js';
@@ -65,6 +78,74 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' ?
 
 /** The days `read_app_metrics` reads when none are named, as Analytics' default. */
 const APP_METRICS_DAYS = 30;
+
+/**
+ * The action each tool stands for, asked of `core.can` when the token's scopes
+ * do not show the tool, so the refusal names its rule and is recorded.
+ * `whose_turn` and `list_people` are shown for any read scope; refused, they ask for
+ * the reads they stand for.
+ */
+const toolActions = {
+  move_card: 'card.move',
+  add_status: 'card.status.add',
+  post_test_steps: 'build.post',
+  read_feedback: 'feedback.read',
+  reply_to_step: 'step.reply',
+  mark_step: 'step.mark',
+  note_step: 'step.note',
+  propose_asset: 'asset.propose',
+  check_gate: 'gate.check',
+  pass_gate: 'gate.pass',
+  confirm_gate_change: 'gate.confirm_change',
+  mark_listing_row: 'listing.mark',
+  record_decision: 'decision.propose',
+  read_decisions: 'decision.read',
+  decide: 'decision.relay',
+  edit_card: 'card.update',
+  whose_turn: 'card.read',
+  list_cards: 'card.read',
+  create_card: 'card.create',
+  list_gates: 'gate.read',
+  read_reviews: 'asset.read',
+  list_people: 'people.read',
+  report_session: 'session.write',
+  plan_card: 'card.update',
+  update_checklist: 'card.update',
+  read_plan: 'card.read',
+  save_milestone: 'milestone.write',
+  save_label: 'label.write',
+  list_epics: 'card.read',
+  propose_epic: 'epic.propose',
+  save_epic: 'epic.write',
+  list_posts: 'post.read',
+  read_app_metrics: 'post.read',
+  save_post: 'post.write',
+  list_releases: 'release.read',
+  save_release: 'release.write',
+  list_changes: 'release.read',
+  list_inbox: 'inbox.read',
+  add_inbox_item: 'inbox.write',
+  archive_card: 'card.archive',
+  triage_inbox_item: 'inbox.triage',
+  publish_release: 'release.publish',
+  report_signals: 'signal.write',
+  read_money: 'money.read',
+  list_docs: 'doc.read',
+  read_doc: 'doc.read',
+  list_link_groups: 'link_group.read',
+  add_link: 'link.add',
+  ...moneyToolActions,
+  // On a person's word.
+  decide_asset: 'asset.decide',
+  note_asset: 'asset.note',
+  approve_post: 'post.approve',
+  skip_post: 'post.skip',
+  send_post: 'post.send',
+  // Routines: the runs of the token's own agent.
+  list_routine_runs: 'routine.run',
+  start_routine_run: 'routine.run',
+  finish_routine_run: 'routine.run',
+} as const satisfies Record<ToolName, Action>;
 
 /** Refuses a call to a tool the token's scopes do not show, through the permission check. */
 async function refuseHidden(ctx: ServiceContext, workspace: WorkspaceRow, tool: ToolName) {

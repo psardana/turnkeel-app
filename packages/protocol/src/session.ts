@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentKinds } from './agent.js';
 import { commonFields } from './common.js';
 import { idSchema, timestampSchema } from './ids.js';
+import { itemKeySchema } from './text.js';
 
 /** The states of an agent session. */
 export const sessionStates = [
@@ -41,6 +42,9 @@ export const SESSION_TITLE_MAX = 140;
 
 /** The most open sessions (neither done nor dismissed) one agent may have. */
 export const OPEN_SESSIONS_PER_AGENT = 200;
+
+/** The most new sessions the requests of one token may make in a minute. */
+export const NEW_SESSIONS_PER_TOKEN_MINUTE = 60;
 
 /**
  * An agent session, as a person reads it. No agent token reads sessions
@@ -104,6 +108,14 @@ export type SessionList = z.infer<typeof sessionListSchema>;
 
 /** The most sessions one page of `GET /workspaces/:ws/sessions` holds, unless `limit` says fewer. */
 export const SESSION_PAGE_SIZE = 100;
+
+/** `GET /workspaces/:ws/sessions?limit=&after=`: a page of at most `limit` sessions, newest report first. */
+export const sessionListQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(SESSION_PAGE_SIZE).optional(),
+  after: z.string().min(1).max(200).optional(),
+});
+
+export type SessionListQuery = z.infer<typeof sessionListQuerySchema>;
 
 /**
  * `report_session` and `POST /workspaces/:ws/sessions/report`: for agents

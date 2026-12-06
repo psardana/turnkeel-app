@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { and, count, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { Executor } from '../database.js';
 import { created, updated, type AgentSessionRow, type Stamp } from '../rows.js';
+import { agentSessions, builds, cards, gates, projects } from '../schema/index.js';
 import type { WorkspaceScope } from '../scope.js';
 
 export type NewAgentSession = Omit<

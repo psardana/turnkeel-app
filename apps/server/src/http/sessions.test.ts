@@ -104,6 +104,11 @@ describe.each(testEngines)('agent sessions on %s', (engine) => {
     );
   };
 
+  const logHasNoSecret = () => {
+    const log = t.log.join('\n');
+    for (const secret of secrets) expect(log, secret).not.toContain(secret);
+  };
+
   it('answers 204 with an empty body whatever happens: a good event, no token, a bad token, junk', async () => {
     for (const response of [
       await hook(fixture('pre-tool-use', 's-204')),
@@ -120,6 +125,31 @@ describe.each(testEngines)('agent sessions on %s', (engine) => {
     await hook({ ...fixture('user-prompt-submit'), session_id: 42 });
     await hook(`${JSON.stringify(fixture('user-prompt-submit'))}}`);
     logHasNoSecret();
+  });
+
+  it('a hook body without Content-Length is cut at 1 MB, answered 204 and refused', async () => {
+    const before = (await list()).refusedLastHour;
+    const { body, read } = countedBody();
+    const response = await t.runtime.app.request(new URL('/hooks/claude-code', t.base).toString(), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${hookToken.value}`, 'content-type': 'application/json' },
+      body,
+      duplex: 'half',
+    });
+    expect(response.status).toBe(204);
+    expect(read()).toBeLessThan(2 * 1024 * 1024);
+    expect((await list()).refusedLastHour).toBe(before + 1);
+    logHasNoSecret();
+  });
+
+  it('a UserPromptSubmit without session_title takes no title from the prompt', async () => {
+    const { session_title: _title, ...body } = fixture('user-prompt-submit', 'session-untitled');
+    void _title;
+    await hook(body);
+    const session = await sessionOf('session-untitled');
+    expect(session?.titleIsDefault).toBe(true);
+    expect(session?.title).toMatch(/^claude, started \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+    expect(session?.title).not.toContain('share sheet');
   });
 
   it('a title of any length is cut to 140, never refused, over hooks and report_session', async () => {
@@ -454,5 +484,143 @@ describe.each(testEngines)('agent sessions on %s', (engine) => {
     expect(tester.status).toBe(200);
     const body = await bodyOf<SessionList>(tester);
     expect(body.items.every((item) => item.projectId !== null)).toBe(true);
+  });
+  it('a link needs the read scope of its kind, and an unknown key is answered like one the token cannot read', async () => {
+    const writer = await makeAgent(t, w.owner, 'writer-only', 'codex');
+    const agent = asAgent(
+      t,
+      await makeToken(t, w.owner, writer.id, ['sessions:write'], [w.app.id]),
+    );
+    const unreadable = await agent.post('/api/v1/workspaces/acme/sessions/report', {
+      session: 'l3-1',
+      state: 'working',
+      card: card.card.key,
+    });
+    const unknown = await agent.post('/api/v1/workspaces/acme/sessions/report', {
+      session: 'l3-1',
+      state: 'working',
+      card: 'APP-9999',
+    });
+    expect(unreadable.status).toBe(422);
+    expect(unknown.status).toBe(422);
+    const [a, b] = [await errorOf(unreadable), await errorOf(unknown)];
+    expect(a.code).toBe(b.code);
+    expect(a.message.replace(card.card.key, 'KEY')).toBe(b.message.replace('APP-9999', 'KEY'));
+    // Over hooks, a token without cards:read links nothing.
+    const hookOnly = await makeToken(t, w.owner, bot.id, ['sessions:write'], [w.app.id]);
+    await hook(
+      { ...fixture('post-tool-use-turnkeel', 'l3-hook'), tool_input: { card: card.card.key } },
+      hookOnly.value,
+    );
+    expect((await sessionOf('l3-hook'))?.linked).toBeNull();
+  });
+
+  it('at most 200 open sessions per agent; report_session gets 429, hooks 204, reconcile skips', async () => {
+    const busy = await makeAgent(t, w.owner, 'busy', 'codex');
+    const workspace = (await findWorkspaceBySlug(t.test.db, 'acme'))!;
+    const repos = repositories(t.test.db, workspaceScope(workspace.id));
+    const now = new Date();
+    for (let index = 0; index < 200; index += 1) {
+      await repos.sessions.create(
+        {
+          agentId: busy.id,
+          projectId: null,
+          tool: 'codex',
+          externalId: `busy-${index}`,
+          title: 'busy',
+          state: 'idle',
+          line: 'Finished its turn',
+          lastEventAt: now,
+          startedAt: now,
+        },
+        { by: { kind: 'user', id: w.ids.owner }, at: now },
+      );
+    }
+    const token = await makeToken(t, w.owner, busy.id, ['sessions:write'], [w.app.id]);
+    const agent = asAgent(t, token);
+    const refused = await agent.post('/api/v1/workspaces/acme/sessions/report', {
+      session: 'busy-new',
+      state: 'working',
+    });
+    expect(refused.status).toBe(429);
+    expect((await errorOf(refused)).code).toBe('too_many_requests');
+    // A known open session still reports.
+    expect(
+      (
+        await agent.post('/api/v1/workspaces/acme/sessions/report', {
+          session: 'busy-1',
+          state: 'working',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await hook(fixture('stop', 'busy-hook'), token.value)).status).toBe(204);
+    const reconciled = await agent.post('/api/v1/workspaces/acme/sessions/reconcile', {
+      entries: [
+        { sessionId: 'busy-r1', state: 'working', status: 'busy' },
+        { sessionId: 'busy-r2', state: 'stopped' },
+      ],
+    });
+    expect(await reconciled.json()).toMatchObject({ skipped: 1, created: 1 });
+    // A done one coming back would open one more: refused too.
+    await agent.post('/api/v1/workspaces/acme/sessions/report', {
+      session: 'busy-1',
+      state: 'done',
+    });
+    await agent.post('/api/v1/workspaces/acme/sessions/report', {
+      session: 'busy-x',
+      state: 'working',
+    });
+    expect(
+      (
+        await agent.post('/api/v1/workspaces/acme/sessions/report', {
+          session: 'busy-1',
+          state: 'working',
+        })
+      ).status,
+    ).toBe(429);
+  });
+
+  it('at most 60 new sessions per token a minute', async () => {
+    const quick = await makeAgent(t, w.owner, 'quick', 'codex');
+    const agent = asAgent(t, await makeToken(t, w.owner, quick.id, ['sessions:write'], [w.app.id]));
+    const statuses: number[] = [];
+    for (let index = 0; index < 61; index += 1) {
+      const response = await agent.post('/api/v1/workspaces/acme/sessions/report', {
+        session: `quick-${index}`,
+        state: 'done',
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses.filter((status) => status === 200)).toHaveLength(60);
+    expect(statuses.at(-1)).toBe(429);
+  });
+
+  it('GET /sessions pages, 100 by default, with nextAfter and the server time', async () => {
+    const first = await bodyOf<SessionList>(
+      await t.get('/api/v1/workspaces/acme/sessions', w.owner),
+    );
+    expect(first.items).toHaveLength(100);
+    expect(first.nextAfter).not.toBeNull();
+    expect(Math.abs(Date.parse(first.now) - Date.now())).toBeLessThan(60_000);
+    const seen = new Set(first.items.map((item) => item.id));
+    let after = first.nextAfter;
+    while (after !== null) {
+      const page = await bodyOf<SessionList>(
+        await t.get(`/api/v1/workspaces/acme/sessions?after=${encodeURIComponent(after)}`, w.owner),
+      );
+      for (const item of page.items) {
+        expect(seen.has(item.id)).toBe(false);
+        seen.add(item.id);
+      }
+      after = page.nextAfter;
+    }
+    expect(seen.size).toBeGreaterThan(260);
+    const small = await bodyOf<SessionList>(
+      await t.get('/api/v1/workspaces/acme/sessions?limit=2', w.owner),
+    );
+    expect(small.items).toHaveLength(2);
+    expect((await t.get('/api/v1/workspaces/acme/sessions?after=nonsense', w.owner)).status).toBe(
+      400,
+    );
   });
 });

@@ -117,6 +117,9 @@ function changeOf(before: SessionStatus | null, next: SessionStatus): SessionCha
 const revives = (state: SessionState) =>
   state === 'stale' || state === 'needs_you' || state === 'done' || state === 'dismissed';
 
+/** A session that ended or was dismissed: a heartbeat notification brings it back as idle. */
+const finished = (state: SessionState) => state === 'done' || state === 'dismissed';
+
 /**
  * What one hook event does to a session (the hook table). `before` is null
  * for a session the receiver has not seen yet; the first event creates it.
@@ -262,6 +265,23 @@ export function missingFromReconcile(
 }
 
 const emailPattern = /[^\s@<>()[\]"']+@[^\s@<>()[\]"']+\.[^\s@<>()[\]"']+/g;
+/**
+ * An absolute path: a word that starts with `/`, `~`, `\\` or a drive such as `C:\`. A
+ * file name and a relative path (`src/app.ts`) are kept.
+ */
+const absolutePathPattern = /(?<=^|\s)(?:[/~]|\\\\|[A-Za-z]:[\\/])\S*/g;
+/**
+ * A run of letters, digits and the characters of base64, 16 or more, without the
+ * separators that join words (`-`, `_`, `.`), with any short prefix such as `tk_` or
+ * `sk-` before it.
+ */
+const runPattern = /(?:[A-Za-z0-9]{1,12}[_-])*[A-Za-z0-9+/=]{16,}/g;
+
+/** True when the long run at the end holds both letters and digits: a key, not a word or a number. */
+const tokenLike = (match: string) => {
+  const run = match.split(/[_-]/).at(-1) ?? '';
+  return /\d/.test(run) && /[A-Za-z]/.test(run);
+};
 
 /**
  * Cleans a session's title before it is stored: email addresses, absolute

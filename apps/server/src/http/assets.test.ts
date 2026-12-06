@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import { testEngines } from '@turnkeel/db/testing';
 import {
   agentAssetListSchema,
@@ -300,6 +301,56 @@ describe.each(testEngines)('assets and files on %s', (engine) => {
     expect((await errorOf(other)).code).toBe('file_not_usable');
   });
 
+  it('a token has at most 50 uploads that are not complete', async () => {
+    const busy = asAgent(t, await makeToken(t, w.owner, bot.id, ['assets:propose'], [w.app.id]));
+    const declare = (index: number) =>
+      busy.post('/api/v1/workspaces/acme/projects/APP/files', {
+        name: `shot-${index}.png`,
+        mime: 'image/png',
+        bytes: png.length,
+        sha256: createHash('sha256').update(png).digest('hex'),
+        purpose: 'asset_variant',
+      });
+    for (let index = 0; index < 50; index += 1) expect((await declare(index)).status).toBe(201);
+    const refused = await declare(50);
+    expect(refused.status).toBe(429);
+    expect((await errorOf(refused)).code).toBe('too_many_requests');
+    // Another token of the same agent has its own count.
+    expect((await upload(proposer, png, 'asset_variant')).declared.status).toBe(201);
+  });
+
+  it('a PUT of a local file without Content-Length is cut at the declared size', async () => {
+    const declared = await proposer.post('/api/v1/workspaces/acme/projects/APP/files', {
+      name: 'shot.png',
+      mime: 'image/png',
+      bytes: png.length,
+      sha256: createHash('sha256').update(png).digest('hex'),
+      purpose: 'asset_variant',
+    });
+    const body = await bodyOf<DeclareFileResponse>(declared);
+    const url = new URL(body.upload.url);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 8 * 1024 * 1024) return controller.close();
+        sent += 64 * 1024;
+        controller.enqueue(new Uint8Array(64 * 1024).fill(1));
+      },
+    });
+    const headers = Object.fromEntries(
+      Object.entries(body.upload.headers).filter(
+        ([name]) => name.toLowerCase() !== 'content-length',
+      ),
+    );
+    const put = await t.runtime.app.request(
+      new URL(`${url.pathname}${url.search}`, t.base).toString(),
+      { method: 'PUT', headers, body: stream, duplex: 'half' },
+    );
+    expect(put.status).toBe(422);
+    expect(sent).toBeLessThan(1024 * 1024);
+    expect((await proposer.post(`/api/v1/files/${body.fileId}/complete`, {})).status).toBe(422);
+  });
+
   it('a checksum that does not match is refused at completion, and the size limit is 413', async () => {
     const declared = await proposer.post('/api/v1/workspaces/acme/projects/APP/files', {
       name: 'big.png',
@@ -352,5 +403,87 @@ describe.each(testEngines)('assets and files on %s', (engine) => {
     expect(Buffer.from(await file.arrayBuffer())).toEqual(png);
     // A Tester reads no asset, so not its file either.
     expect((await t.get(`/api/v1/files/${attached!.fileId}`, w.tester)).status).toBe(404);
+  });
+  describe('an approval holds for the content it was given on, never for a reused version', () => {
+    const proposeAt = (key: string, kind: 'text' | 'image', variants: unknown[]) =>
+      proposer.put(`/api/v1/workspaces/acme/projects/APP/assets/${key}`, {
+        title: `Asset ${key}`,
+        group: 'r21',
+        kind,
+        variants,
+      });
+    const approve = async (id: string) =>
+      bodyOf<AssetView>(
+        await t.post(`/api/v1/assets/${id}/decision`, { status: 'approved' }, w.reviewer),
+      );
+    const statusOf = async (key: string) => {
+      const list = await bodyOf<{ items: AssetView[] }>(
+        await t.get(`/api/v1/workspaces/acme/projects/app/assets?asset=${key}`, w.owner),
+      );
+      return list.items[0]!;
+    };
+
+    it('approve en, replace it with fr, add en again with new text: not approved', async () => {
+      const first = await bodyOf<AssetView>(
+        await proposeAt('r21-swap', 'text', [{ locale: 'en', text: 'Seen and approved' }]),
+      );
+      expect((await approve(first.asset.id)).status).toBe('approved');
+      await proposeAt('r21-swap', 'text', [{ locale: 'fr', text: 'Remplacé' }]);
+      await proposeAt('r21-swap', 'text', [{ locale: 'en', text: 'Never seen by anyone' }]);
+      const now = await statusOf('r21-swap');
+      expect(now).toMatchObject({ status: 'waiting', changedSinceDecision: true });
+      // The version of en is not 1 again: a number is never given twice on one asset.
+      expect(now.variants[0]!.version).toBeGreaterThan(2);
+      expect(now.decision?.hashes).toEqual({
+        en: createHash('sha256').update('Seen and approved', 'utf8').digest('hex'),
+      });
+    });
+
+    it('one locale of several: de removed and added again with new text undoes the approval', async () => {
+      const first = await bodyOf<AssetView>(
+        await proposeAt('r21-one', 'text', [
+          { locale: 'en', text: 'Same in English' },
+          { locale: 'de', text: 'Gesehen' },
+        ]),
+      );
+      await approve(first.asset.id);
+      await proposeAt('r21-one', 'text', [{ locale: 'en', text: 'Same in English' }]);
+      await proposeAt('r21-one', 'text', [
+        { locale: 'en', text: 'Same in English' },
+        { locale: 'de', text: 'Nie gesehen' },
+      ]);
+      expect(await statusOf('r21-one')).toMatchObject({ status: 'waiting' });
+    });
+
+    it('file variants: another file for en is a change, and the same bytes uploaded again are not', async () => {
+      const a = await upload(proposer, makePng(2), 'asset_variant');
+      await a.complete!();
+      const first = await bodyOf<AssetView>(
+        await proposeAt('r21-file', 'image', [{ locale: 'en', fileId: a.fileId }]),
+      );
+      await approve(first.asset.id);
+
+      // The same bytes, uploaded again, are the same content: nothing changes and the
+      // variant keeps the file it had (7.2).
+      const again = await upload(proposer, makePng(2), 'asset_variant');
+      await again.complete!();
+      const before = (await eventsOf(t, 'acme')).length;
+      const same = await bodyOf<AssetView>(
+        await proposeAt('r21-file', 'image', [{ locale: 'en', fileId: again.fileId }]),
+      );
+      expect(same.variants[0]).toMatchObject({ fileId: a.fileId, version: 1 });
+      expect((await eventsOf(t, 'acme')).length).toBe(before);
+      expect((await statusOf('r21-file')).status).toBe('approved');
+
+      const b = await upload(proposer, makePng(3), 'asset_variant');
+      await b.complete!();
+      await proposeAt('r21-file', 'image', [{ locale: 'fr', fileId: a.fileId }]);
+      await proposeAt('r21-file', 'image', [{ locale: 'en', fileId: b.fileId }]);
+      const now = await statusOf('r21-file');
+      expect(now).toMatchObject({ status: 'waiting', changedSinceDecision: true });
+      expect(now.decision?.hashes).toEqual({
+        en: createHash('sha256').update(makePng(2)).digest('hex'),
+      });
+    });
   });
 });

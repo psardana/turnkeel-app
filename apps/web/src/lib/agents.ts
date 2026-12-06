@@ -17,7 +17,9 @@ import {
   type UpdateTokenRequest,
 } from '@turnkeel/protocol';
 import { z } from 'zod';
+import { messages } from '@/messages';
 import { api, seg } from './api';
+import { dayBoundary, formatDateTime } from './dates';
 import { keys } from './queries';
 
 /*
@@ -47,6 +49,10 @@ export const sessionsQuery = (ws: string) =>
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextAfter,
   });
+
+/** The sessions of every page read so far. */
+export const sessionsOf = (pages: readonly SessionList[] | undefined): AgentSession[] =>
+  pages?.flatMap((page) => page.items) ?? [];
 
 export const agentsQuery = (ws: string) =>
   queryOptions({
@@ -112,6 +118,9 @@ export function isSilent(
 export function ago(iso: string, now: number): { minutes: number } {
   return { minutes: Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000)) };
 }
+
+/** A token that expires on a day the viewer picked ends with that day in their time zone. */
+export const expiryOf = (day: string): string => dayBoundary(day, 'end');
 
 /**
  * A session's title. The default one, "<agent>, started <time>", is written here from the

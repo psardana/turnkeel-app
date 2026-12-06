@@ -245,6 +245,16 @@ describe.each(testEngines)('the MCP server on %s', (engine) => {
     expect(after.card.column).not.toBe('done');
   });
 
+  it('arguments that do not fit and an unknown tool end with the closing line, and no raw message reaches the agent', async () => {
+    const wrong = await call(every, 'move_card', { card: card.card.key, column: 'sideways' });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.content[0]?.text).toMatch(/column/);
+    expect(wrong.content.at(-1)?.text).toBe(HUMAN_TEXT_NOTICE);
+    const unknown = await call(every, 'drop_tables', {});
+    expect(unknown.isError).toBe(true);
+    expect(unknown.content.at(-1)?.text).toBe(HUMAN_TEXT_NOTICE);
+  });
+
   it('every writing tool takes idempotencyKey; another input under a used key is refused naming idempotencyKey', async () => {
     const first = await call(every, 'add_status', {
       card: card.card.key,

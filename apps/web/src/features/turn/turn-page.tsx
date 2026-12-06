@@ -24,6 +24,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { CardView, projectOfKey } from '@/features/card/card-view';
 import { useSession, useWorkspace } from '@/features/session/session';
 import { SessionRow } from '@/features/agents/session-row';
+import { clockOffset, useServerNow } from '@/lib/clock';
 import { cardIdQuery, cardQuery, peopleQuery, turnQuery } from '@/lib/cards';
 import {
   groupKey,
@@ -89,6 +90,8 @@ export function TurnPage() {
   // A card that waits until a date returns to its owner with nothing written: read again
   // once the server's date ends, and when the browser tab is shown again.
   const endsAt = mine.data?.pages[0]?.todayEndsAt;
+  // The server's date ends by the server's clock, which the answer carries (`now`).
+  const offset = clockOffset(mine.data?.pages[0]?.now, mine.dataUpdatedAt);
   const refetchMine = mine.refetch;
   const refetchOthers = others.refetch;
   useEffect(() => {
