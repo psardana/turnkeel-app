@@ -4,6 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { imageSize } from './dimensions.js';
+import {
+  contentDisposition,
+  digestStream,
+  folderStorage,
+  s3Storage,
+  storageKeyOf,
+} from './storage.js';
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 

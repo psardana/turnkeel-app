@@ -175,6 +175,45 @@ describe('events about agents and tokens, and what reaches an agent', () => {
   });
 });
 
+describe('the assistant’s events', () => {
+  const agent: AgentPrincipal = {
+    kind: 'agent',
+    agentId: '55555555-5555-4555-8555-555555555555',
+    tokenId: '66666666-6666-4666-8666-666666666666',
+    workspaceId: ws,
+    scopes: [...standardScopes],
+    projectIds: [p1, p2],
+    workspaceWide: true,
+  };
+  const called = {
+    workspaceId: ws,
+    projectId: p1,
+    type: 'assistant.called' as const,
+    subject: { type: 'card' },
+  };
+  const changed = { workspaceId: ws, projectId: null, type: 'assistant.settings_changed' as const };
+
+  it('assistant.called reaches whoever reads the card, a person only: never an agent, never a Tester', () => {
+    for (const role of ['owner', 'admin', 'member', 'reviewer', 'viewer'] as const) {
+      expect(canReadEvent(person(role), called).allowed).toBe(true);
+    }
+    expect(canReadEvent(person(null, { [p1]: 'tester' }), called).allowed).toBe(false);
+    expect(canReadEvent(person('member', { [p1]: 'tester' }), called).allowed).toBe(false);
+    expect(canReadEvent(person(null, { [p2]: 'member' }), called).allowed).toBe(false);
+    expect(canReadEvent(agent, called).allowed).toBe(false);
+    expect(canReadEvent(systemPrincipal, called).allowed).toBe(false);
+  });
+
+  it('assistant.settings_changed reaches every person of the workspace, one with only project roles included, and no Tester or agent', () => {
+    for (const role of ['owner', 'admin', 'member', 'reviewer', 'viewer'] as const) {
+      expect(canReadEvent(person(role), changed).allowed).toBe(true);
+    }
+    expect(canReadEvent(person(null, { [p1]: 'member' }), changed).allowed).toBe(true);
+    expect(canReadEvent(person(null, { [p1]: 'tester' }), changed).allowed).toBe(false);
+    expect(canReadEvent(agent, changed).allowed).toBe(false);
+  });
+});
+
 describe('an import.item is read as the ordinary events of its row', () => {
   const imported = (
     subject: { type: string; owner?: { kind: 'user'; id: string } },

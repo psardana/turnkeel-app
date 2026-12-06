@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { StorageConfig } from '../config.js';
@@ -52,6 +53,44 @@ export const sha256Hex = (bytes: Uint8Array) => createHash('sha256').update(byte
 
 /** How much of a file's start is kept to read an image's size from its header. */
 const HEAD_BYTES = 1024 * 1024;
+
+/**
+ * The size and SHA-256 of a stored file, read as a stream so it is never whole in memory,
+ * with its first megabyte, where an image keeps its size.
+ */
+export async function digestStream(
+  chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+): Promise<{ bytes: number; sha256: string; head: Uint8Array }> {
+  const hash = createHash('sha256');
+  let bytes = 0;
+  const head: Uint8Array[] = [];
+  let headBytes = 0;
+  for await (const chunk of chunks) {
+    hash.update(chunk);
+    bytes += chunk.byteLength;
+    if (headBytes < HEAD_BYTES) {
+      const part = chunk.subarray(0, HEAD_BYTES - headBytes);
+      head.push(part);
+      headBytes += part.byteLength;
+    }
+  }
+  return { bytes, sha256: hash.digest('hex'), head: new Uint8Array(Buffer.concat(head)) };
+}
+
+/**
+ * A `Content-Disposition` for a file's name: a plain ASCII fallback in `filename`,
+ * and, when the name is not plain ASCII, the name itself as `filename*` in UTF-8
+ * (RFC 6266), so a browser saves it under the name it was uploaded with.
+ */
+export function contentDisposition(kind: 'inline' | 'attachment', name: string): string {
+  const fallback = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  if (fallback === name) return `${kind}; filename="${name}"`;
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${kind}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
 
 // --- A folder -------------------------------------------------------------------------
 

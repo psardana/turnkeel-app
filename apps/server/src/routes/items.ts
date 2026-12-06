@@ -30,15 +30,32 @@ import {
   updateAssetGroupRequestSchema,
   updateDecisionRequestSchema,
 } from '@turnkeel/protocol';
+import type { Context, Hono } from 'hono';
 import type { AppEnv } from '../http/context.js';
 import { contextOf, type AppDeps } from '../http/deps.js';
 import { notFound } from '../http/errors.js';
 import { runKeyed } from '../http/idempotency.js';
 import { parseBody, parseQuery, readJson } from '../http/validate.js';
+import { openWorkspace, openWorkspaceById } from '../services/access.js';
 import * as assets from '../services/assets.js';
 import * as builds from '../services/builds.js';
+import {
+  addStatusByKey,
+  cardIdOf,
+  checkGateByKey,
+  feedbackOfBuildKey,
+  moveCardByKey,
+  replyByKeys,
+  markByKeys,
+  noteByKeys,
+  checkKeptMarkByKeys,
+  checkKeptNoteByKeys,
+} from '../services/by-key.js';
+import * as cards from '../services/cards.js';
+import type { KeyedWrite, ServiceContext } from '../services/context.js';
 import * as decisions from '../services/decisions.js';
 import * as gates from '../services/gates.js';
+import { keptInProject, keptOnItem } from '../services/kept.js';
 
 /*
  * The back ends of builds, gates, assets and decisions (Testing, Gates, Review,
@@ -97,6 +114,22 @@ export function itemRoutes(v1: Hono<AppEnv>, deps: AppDeps) {
     if (!itemKeySchema.safeParse(value).success) throw notFound();
     return value;
   };
+  /** Runs a write once per `Idempotency-Key`, with the check its kept answer needs. */
+  const keyed = (
+    c: Context<AppEnv>,
+    input: {
+      status?: 200 | 201;
+      raw: unknown;
+      check: (workspaceId: string) => Promise<void>;
+    },
+    run: (ctx: ServiceContext) => Promise<unknown>,
+  ) =>
+    runKeyed(
+      c,
+      deps.db,
+      { status: input.status ?? 200, body: input.raw, check: input.check },
+      (written: KeyedWrite | null) => run(contextOf(c, deps, written)),
+    );
 
   // --- Testing ---------------------------------------------------------------------
   v1.get('/workspaces/:ws/projects/:p/builds', async (c) =>
@@ -245,6 +278,45 @@ export function itemRoutes(v1: Hono<AppEnv>, deps: AppDeps) {
       (written) => builds.markFeatureSeen(written, c.req.param('id')),
     ),
   );
+
+  // Builds by key: replies and feedback, with only the scope of reply_to_step or read_feedback.
+  // `mark_step` and `note_step` over REST, for `turnkeel step`.
+  v1.put('/workspaces/:ws/projects/:p/builds/:build/marks', async (c) => {
+    const raw = await readJson(c);
+    const body = parseBody(buildMarkRequestSchema, raw);
+    const place = {
+      slug: c.req.param('ws'),
+      project: c.req.param('p'),
+      build: c.req.param('build'),
+    };
+    return keyed(
+      c,
+      { raw, check: (workspaceId) => checkKeptMarkByKeys(ctx(c), place, body, workspaceId) },
+      (written) => markByKeys(written, place.slug, place.project, { ...body, build: place.build }),
+    );
+  });
+  v1.post('/workspaces/:ws/projects/:p/builds/:build/replies', async (c) => {
+    const raw = await readJson(c);
+    const body = parseBody(buildReplyRequestSchema, raw);
+    return keyed(
+      c,
+      { status: 201, raw, check: keptInProject(ctx(c), c.req.param('p'), 'step.reply') },
+      (written) =>
+        replyByKeys(written, c.req.param('ws'), c.req.param('p'), {
+          ...body,
+          build: c.req.param('build'),
+        }),
+    );
+  });
+  v1.get('/workspaces/:ws/projects/:p/builds/:build/feedback', async (c) => {
+    const query = parseQuery(feedbackQuerySchema, c);
+    return c.json(
+      await feedbackOfBuildKey(ctx(c), c.req.param('ws'), c.req.param('p'), c.req.param('build'), {
+        all: query.all ?? false,
+        move: false,
+      }),
+    );
+  });
   v1.post('/workspaces/:ws/projects/:p/builds/:build/feedback/read', async (c) => {
     const raw = await readJson(c);
     const body = parseBody(feedbackReadRequestSchema, raw);
@@ -304,6 +376,42 @@ export function itemRoutes(v1: Hono<AppEnv>, deps: AppDeps) {
           gates.checkKeptGateState(ctx(c), c.req.param('id'), body, workspaceId),
       },
       (written) => gates.setGateState(written, c.req.param('id'), body),
+    );
+  });
+  v1.post('/gates/:id/confirm-change', async (c) => {
+    const raw = await readJson(c);
+    // A person may send no body at all; an agent names whose word it acts on.
+    const body = parseBody(gateConfirmRequestSchema, raw ?? {});
+    return keyed(
+      c,
+      {
+        raw,
+        check: (workspaceId) =>
+          gates.checkKeptGateConfirm(ctx(c), c.req.param('id'), body, workspaceId),
+      },
+      (written) => gates.confirmGateChange(written, c.req.param('id'), body),
+    );
+  });
+
+  // --- Cards by key ------------------------------------------------------------------
+  /** Before a kept answer about a card named by key: the card's own check, as by id. */
+  const keptCard =
+    (c: Context<AppEnv>, action: 'card.move' | 'card.status.add') =>
+    async (workspaceId: string) => {
+      const workspace = await openWorkspaceById(ctx(c), workspaceId);
+      const id = await cardIdOf(ctx(c), workspace, c.req.param('key') ?? '');
+      await cards.checkKeptCardWrite(ctx(c), id, action);
+    };
+  v1.post('/workspaces/:ws/cards/:key/move', async (c) => {
+    const raw = await readJson(c);
+    const body = parseBody(moveByKeyRequestSchema, raw);
+    return keyed(c, { raw, check: keptCard(c, 'card.move') }, async (written) =>
+      moveCardByKey(
+        written,
+        await openWorkspace(written, c.req.param('ws')),
+        c.req.param('key'),
+        body,
+      ),
     );
   });
   v1.post('/workspaces/:ws/cards/:key/status', async (c) => {

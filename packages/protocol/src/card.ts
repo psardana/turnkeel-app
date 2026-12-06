@@ -571,6 +571,31 @@ export type MoveCardRequest = z.infer<typeof moveCardRequestSchema>;
 const cardKeyOrIdSchema = z.string().trim().min(1).max(60);
 
 /**
+ * `POST /workspaces/:ws/cards/:key/move`: `move_card` over REST. The same fields
+ * as `POST /cards/:id/move`, with the blockers and the places named by key, so that the
+ * CLI needs `cards:write` and nothing to read the Board first.
+ */
+export const moveByKeyRequestSchema = z
+  .strictObject({
+    owner: holderInputSchema.nullable().optional(),
+    column: z.enum(cardColumns).optional(),
+    waitingFor: waitingForInputSchema.nullable().optional(),
+    addBlockedBy: z.array(cardKeyOrIdSchema).max(50).optional(),
+    removeBlockedBy: z.array(cardKeyOrIdSchema).max(50).optional(),
+    before: cardKeyOrIdSchema.optional(),
+    after: cardKeyOrIdSchema.optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, 'Say what to change.');
+
+export type MoveByKeyRequest = z.infer<typeof moveByKeyRequestSchema>;
+
+/**
+ * `POST /cards/:id/archive`, under `card.archive`: no fields for a person; an agent with
+ * cards:archive names the person whose word it acts on.
+ */
+export const archiveCardRequestSchema = z.strictObject({ ...onWordFields });
+
+/**
  * `POST /cards/:id/status`, under `card.status.add`. Send an `Idempotency-Key`, so that a
  * retry never adds a second line.
  */

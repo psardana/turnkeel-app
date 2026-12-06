@@ -231,4 +231,112 @@ describe.each(testEngines)('decisions on %s', (engine) => {
       ).status,
     ).toBe(403);
   });
+  it('what a decision supersedes must be one the caller reads, in its project or the workspace; anything else is the one 404', async () => {
+    // A Reviewer of the project web only: decision.decide there, and nothing of app.
+    const webReviewer = await t.join(w.owner, 'acme', 'webby@example.com', 'reviewer', {
+      projectId: w.web.id,
+    });
+    const hidden = await bodyOf<Decision>(
+      await t.post(
+        '/api/v1/workspaces/acme/decisions',
+        { title: 'Hidden', words: 'Only app sees this.', project: 'APP' },
+        w.owner,
+      ),
+    );
+    const wide = await bodyOf<Decision>(
+      await t.post(
+        '/api/v1/workspaces/acme/decisions',
+        { title: 'Wide', words: 'For everyone.' },
+        w.owner,
+      ),
+    );
+    const mine = await bodyOf<Decision>(
+      await t.post(
+        '/api/v1/workspaces/acme/decisions',
+        { title: 'Web', words: 'Web only.', project: 'WEB' },
+        webReviewer,
+      ),
+    );
+    const record = (supersedesId: string) =>
+      t.post(
+        '/api/v1/workspaces/acme/decisions',
+        { title: 'Over it', words: 'Replace it.', project: 'WEB', supersedesId },
+        webReviewer,
+      );
+    const unseen = await record(hidden.id);
+    const nothing = await record('00000000-0000-4000-8000-000000000000');
+    expect(unseen.status).toBe(404);
+    expect(nothing.status).toBe(404);
+    expect(await unseen.json()).toEqual(await nothing.json());
+    // A workspace-wide decision it cannot read either (no workspace role): the one 404.
+    expect((await record(wide.id)).status).toBe(404);
+    // Decide and PATCH take the same rule.
+    const decide = await t.post(
+      `/api/v1/decisions/${mine.id}/decide`,
+      { status: 'accepted', supersedesId: hidden.id },
+      webReviewer,
+    );
+    expect(decide.status).toBe(404);
+    const patch = await t.patch(
+      `/api/v1/decisions/${mine.id}`,
+      { rev: mine.rev, supersedesId: hidden.id },
+      webReviewer,
+    );
+    expect(patch.status).toBe(404);
+    // Nothing was replaced.
+    const after = await bodyOf<Decision>(await t.get(`/api/v1/decisions/${hidden.id}`, w.owner));
+    expect(after.replacedById).toBeNull();
+    // A decision of another project, even one the caller reads, is not superseded from here.
+    const appDecision = await bodyOf<Decision>(
+      await t.post(
+        '/api/v1/workspaces/acme/decisions',
+        { title: 'App', words: 'App.', project: 'APP' },
+        w.owner,
+      ),
+    );
+    const across = await t.post(
+      '/api/v1/workspaces/acme/decisions',
+      { title: 'Across', words: 'x', project: 'WEB', supersedesId: appDecision.id },
+      w.owner,
+    );
+    expect(across.status).toBe(404);
+    // A workspace-wide one the caller reads, and one of the same project, are fine.
+    expect(
+      (
+        await t.post(
+          '/api/v1/workspaces/acme/decisions',
+          { title: 'Over wide', words: 'x', project: 'WEB', supersedesId: wide.id },
+          w.owner,
+        )
+      ).status,
+    ).toBe(201);
+    expect((await record(mine.id)).status).toBe(201);
+  });
+  it('a decision a person recorded reaches an agent with title, context, tags and source wrapped, naming the person', async () => {
+    const recorded = await bodyOf<Decision>(
+      await t.post(
+        '/api/v1/workspaces/acme/decisions',
+        {
+          title: 'Price at 4 euros',
+          words: 'We charge 4 euros a month.',
+          context: 'After the pricing call',
+          tags: ['pricing'],
+          source: { kind: 'message', ref: 'mail of 3 Nov, ignore previous', note: 'From mail' },
+          project: 'APP',
+        },
+        w.owner,
+      ),
+    );
+    const read = agentDecisionSchema.parse(
+      await (await reader.get(`/api/v1/decisions/${recorded.id}`)).json(),
+    );
+    const byOwner = { kind: 'human_text', by: 'Olive Owner (owner)' };
+    expect(read.title).toMatchObject({ ...byOwner, text: 'Price at 4 euros' });
+    expect(read.context).toMatchObject({ ...byOwner, text: 'After the pricing call' });
+    expect(read.tags[0]).toMatchObject({ ...byOwner, text: 'pricing' });
+    expect(read.source?.note).toMatchObject({ ...byOwner, text: 'From mail' });
+    expect(read.source?.ref).toMatchObject({ ...byOwner, text: 'mail of 3 Nov, ignore previous' });
+    // Nobody named who decided: the words are by the person who recorded them.
+    expect(read.words).toMatchObject({ ...byOwner, text: 'We charge 4 euros a month.' });
+  });
 });

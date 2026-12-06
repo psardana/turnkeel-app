@@ -64,6 +64,16 @@ export const gateCheckInstallSchema = z.strictObject({
   disabled: z.boolean(),
 });
 
+/** The held change as an agent reads it: the commit's text is wrapped. */
+function heldChangeOf<Always extends z.ZodType, Marked extends z.ZodType>(
+  text: TextKinds<Always, Marked>,
+) {
+  return heldChangeSchema.extend({
+    check: gateCheckOf(text).nullable().optional(),
+    commit: text.always.nullable(),
+  });
+}
+
 function evidenceOf<Always extends z.ZodType, Marked extends z.ZodType>(
   text: TextKinds<Always, Marked>,
 ) {

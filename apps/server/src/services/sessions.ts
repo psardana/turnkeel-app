@@ -45,6 +45,14 @@ import { HttpError, notFound } from '../http/errors.js';
 import type { Logger } from '../log.js';
 import { messages } from '../messages.js';
 import { authorize, openProject, openWorkspace, reposOf } from './access.js';
+import {
+  appendEvent,
+  inTransaction,
+  keptTransaction,
+  stampOf,
+  type ServiceContext,
+  nowOf,
+} from './context.js';
 import { findCardByKey } from './keys.js';
 import { openPlace } from './places.js';
 

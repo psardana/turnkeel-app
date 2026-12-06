@@ -389,6 +389,8 @@ export const buildReplyRequestSchema = z.strictObject({
   text: filledText(REPLY_TEXT_MAX),
 });
 
+export type BuildReplyRequest = z.infer<typeof buildReplyRequestSchema>;
+
 /** `reply_to_step`: a step named by the keys of its build, feature and step. */
 export const replyToStepInputSchema = z.strictObject({
   project: z.string().min(1).max(40).optional(),

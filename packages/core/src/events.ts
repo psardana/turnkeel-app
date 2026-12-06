@@ -252,6 +252,25 @@ function partyEventReach(principal: Principal, workspaceId: string): Decision {
 }
 
 /**
+ * A reply under a step reaches whoever reads every note of the build, and a
+ * person who reads only their own (a Tester) when they wrote a note on that step.
+ */
+function replyReach(principal: Principal, event: EventToRead): Decision {
+  const where = { workspaceId: event.workspaceId, projectId: event.projectId ?? '' };
+  // Whoever reads someone else's notes reads every reply.
+  if (can(principal, 'step.notes.read', { ...where, ownerId: '' }).allowed)
+    return can(principal, 'build.read', where);
+  const authors = event.data?.noteAuthors;
+  const wrote =
+    principal.kind === 'user' &&
+    Array.isArray(authors) &&
+    authors.some(
+      (id) => typeof id === 'string' && id.toLowerCase() === principal.userId.toLowerCase(),
+    );
+  return wrote ? can(principal, 'build.read', where) : hide();
+}
+
+/**
  * The assistant's events reach people only, never an agent token and never a
  * Tester. `assistant.called` is read under the read action of the item the call was for.
  * `assistant.settings_changed` has no project and reaches every other person of

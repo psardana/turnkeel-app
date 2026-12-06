@@ -84,6 +84,19 @@ export function keptTransaction<T>(
   });
 }
 
+/**
+ * A context whose writes run inside `tx`, for a write made of several transactions (a
+ * reconcile, a report), so they commit together with the kept answer.
+ */
+export function inTransaction(ctx: ServiceContext, tx: Transaction): ServiceContext {
+  return { ...ctx, db: tx, keyed: null };
+}
+
+/** The time a write of this context happens at: the server's clock, or the seed's. */
+export function nowOf(ctx: Pick<ServiceContext, 'clock'>): Date {
+  return ctx.clock?.() ?? new Date();
+}
+
 /** Who writes, and when: the server's clock, never the device's. */
 export function stampOf(ctx: ServiceContext, at?: Date): Stamp {
   return { by: principalRef(ctx.caller.principal), at: at ?? ctx.clock?.() ?? new Date() };

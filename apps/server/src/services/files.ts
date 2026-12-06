@@ -17,6 +17,7 @@ import {
   type RuleId,
 } from '@turnkeel/protocol';
 import { imageSize, inlineTypes } from '../files/dimensions.js';
+import { digestStream, storageKeyOf, type FileStorage } from '../files/storage.js';
 import { HttpError, assertAllowed, notFound } from '../http/errors.js';
 import { messages } from '../messages.js';
 import { authorize, openProject, openWorkspace, reposOf } from './access.js';

@@ -319,6 +319,32 @@ describe.each(testEngines)('assets and files on %s', (engine) => {
     expect((await upload(proposer, png, 'asset_variant')).declared.status).toBe(201);
   });
 
+  it('a download of a file with a name that is not ASCII names it with filename*', async () => {
+    const declared = await proposer.post('/api/v1/workspaces/acme/projects/APP/files', {
+      name: 'Größe ä.png',
+      mime: 'image/png',
+      bytes: png.length,
+      sha256: createHash('sha256').update(png).digest('hex'),
+      purpose: 'asset_variant',
+    });
+    const body = await bodyOf<DeclareFileResponse>(declared);
+    const url = new URL(body.upload.url);
+    await t.runtime.app.request(new URL(`${url.pathname}${url.search}`, t.base).toString(), {
+      method: 'PUT',
+      headers: body.upload.headers,
+      body: png,
+    });
+    await proposer.post(`/api/v1/files/${body.fileId}/complete`, {});
+    const download = await proposer.get(`/api/v1/files/${body.fileId}`);
+    const location = new URL(download.headers.get('location')!);
+    const file = await t.runtime.app.request(
+      new URL(`${location.pathname}${location.search}`, t.base).toString(),
+    );
+    expect(file.headers.get('content-disposition')).toContain(
+      `filename*=UTF-8''Gr%C3%B6%C3%9Fe%20%C3%A4.png`,
+    );
+  });
+
   it('a PUT of a local file without Content-Length is cut at the declared size', async () => {
     const declared = await proposer.post('/api/v1/workspaces/acme/projects/APP/files', {
       name: 'shot.png',
