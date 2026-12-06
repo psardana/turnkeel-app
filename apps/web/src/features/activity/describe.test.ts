@@ -1,6 +1,7 @@
 import { eventTypes, type EventType, type Project } from '@turnkeel/protocol';
 import { describe, expect, it } from 'vitest';
 import { ADA, eventOf, OLIVE, testId, WORKSPACE_ID } from '@/testing/events';
+import { messages } from '@/messages';
 import { describeEvent, type DescribeContext, type Described } from './describe';
 import { parseActivitySearch } from './search';
 
@@ -411,6 +412,109 @@ describe('describeEvent', () => {
   it('says so for a type that a later step adds', () => {
     const described = describeEvent(eventOf(21, 'later.kind' as EventType), context);
     expect(described.before).toContain('later.kind');
+  });
+
+  it('describes the events of sessions, files, builds, gates, assets and decisions from the data each service appends, and never shows what someone wrote', () => {
+    const say = (type: EventType, data: Record<string, unknown>) =>
+      line(describeEvent(eventOf(30, type, { data }), context));
+    const session = describeEvent(
+      eventOf(31, 'session.started', {
+        data: { title: 'Fix the crash', tool: 'claude-code', state: 'working', line: 'Working' },
+      }),
+      context,
+    );
+    expect(line(session)).toBe('started the session [Fix the crash] in Claude Code');
+    expect(session.item?.link).toEqual({ kind: 'agents' });
+    expect(say('session.updated', { state: ['working', 'stale'], line: ['Working', 'x'] })).toBe(
+      'set [a session] to Not heard from',
+    );
+    expect(say('session.linked', { cardId: testId(40) })).toBe('linked [a session] to a card');
+    expect(say('session.dismissed', { state: ['needs_you', 'dismissed'] })).toBe(
+      'dismissed [a session]',
+    );
+    expect(say('gate.synced', { created: true, title: 'Privacy policy', pass: 'human' })).toBe(
+      'added the gate [Privacy policy]',
+    );
+    expect(say('gate.synced', { due: [null, '2026-12-01'], commit: 'abc', branch: null })).toBe(
+      'changed the due date of a gate',
+    );
+    expect(say('gate.synced', { removedAt: [null, '2026-11-12T10:00:00.000Z'] })).toBe(
+      'removed a gate',
+    );
+    expect(
+      say('gate.checked', { result: 'fail', text: 'Secret evidence', evidenceId: testId(41) }),
+    ).toBe('checked a gate and it failed');
+    expect(say('gate.change_held', { pass: ['human', 'agent'] })).toBe(
+      'held a change to how it passes for a gate until a person confirms it',
+    );
+    expect(say('build.posted', { key: '1.4.0', title: 'Beta 3', created: false })).toBe(
+      'posted the build [Beta 3] again',
+    );
+    expect(say('step.noted', { rev: [null, 1], text: 'My private note' })).toBe(
+      'wrote a note on a step',
+    );
+    expect(say('feature.marked', { done: [true, false] })).toBe('marked a feature not done');
+    expect(say('step.replied', { replyId: testId(42), text: 'Agent reply' })).toBe(
+      'replied under a step',
+    );
+    expect(say('asset.decided', { status: ['waiting', 'changes'], versions: {} })).toBe(
+      'asked for changes to an asset',
+    );
+    expect(say('asset_group.changed', { title: ['Icons', 'App icons'] })).toBe(
+      'changed the title of the asset group [App icons]',
+    );
+    expect(
+      say('decision.decided', { status: ['proposed', 'accepted'], supersedes: testId(43) }),
+    ).toBe('accepted [a decision] in place of an earlier one');
+    // R83: an agent's change on a person's word names that person; the actor is the agent.
+    expect(
+      say('decision.decided', {
+        status: ['proposed', 'accepted'],
+        onWordOf: { kind: 'user', id: OLIVE.id },
+        quote: 'Accept it.',
+      }),
+    ).toBe("accepted [a decision] on Olive Owner's word");
+    expect(
+      say('decision.decided', { status: ['proposed', 'parked'], onWordOf: { kind: 'user' } }),
+    ).toBe("parked [a decision] on a person's word");
+    expect(say('decision.updated', { words: ['a', 'b'], rev: [1, 2] })).toBe(
+      'changed the words of [a decision]',
+    );
+    expect(say('file.uploaded', { name: 'shot.png', mime: 'image/png', bytes: 10 })).toBe(
+      'uploaded the file [shot.png]',
+    );
+  });
+
+  it('says which row the importer wrote, from the project hub', () => {
+    const say = (data: Record<string, unknown>) =>
+      line(describeEvent(eventOf(40, 'import.item', { data }), context));
+    expect(say({ object: 'card', label: 'Pick a theme', key: 'HAR-3' })).toBe(
+      'imported the card [Pick a theme] from the project hub',
+    );
+    expect(say({ object: 'status_line', key: 'HAR-3' })).toBe(
+      'imported a status line of [HAR-3] from the project hub',
+    );
+    expect(say({ object: 'post', label: 'Launch day' })).toBe(
+      'imported the post [Launch day] from the project hub',
+    );
+    expect(say({})).toBe('imported a row from the project hub');
+    // Notes, marks and replies name the step by its text, and a mark may be on a feature.
+    expect(say({ object: 'step_note', label: 'Open the app' })).toBe(
+      'imported a note on the step [Open the app] from the project hub',
+    );
+    expect(say({ object: 'step_mark', label: 'Onboarding', on: 'feature' })).toBe(
+      'imported a done mark on the feature [Onboarding] from the project hub',
+    );
+    expect(say({ object: 'step_mark', label: 'Open the app', on: 'step' })).toBe(
+      'imported a done mark on the step [Open the app] from the project hub',
+    );
+    // A later --repo run's changes are not a second import.
+    expect(say({ object: 'post', label: 'Launch day', change: 'files' })).toBe(
+      'added the files of the post [Launch day] from the checkout',
+    );
+    expect(say({ object: 'asset_decision', label: 'Home screen', change: 'versions' })).toBe(
+      'recorded again the versions of the imported decision on [Home screen] with the files from the checkout',
+    );
   });
 
   it.each(eventTypes)('describes %s, with data and without', (type) => {

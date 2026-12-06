@@ -279,6 +279,29 @@ const gateStateNames: Record<GateState, string> = {
   na: 'Not applicable',
 };
 
+/** What an item is called in an Activity line: with its name as the link, or without one. */
+const itemNouns = {
+  session: { named: 'the session', unnamed: 'a session' },
+  gate: { named: 'the gate', unnamed: 'a gate' },
+  build: { named: 'the build', unnamed: 'a build' },
+  asset: { named: 'the asset', unnamed: 'an asset' },
+  asset_group: { named: 'the asset group', unnamed: 'an asset group' },
+  post: { named: 'the post', unnamed: 'a post' },
+  decision: { named: 'the decision', unnamed: 'a decision' },
+  file: { named: 'the file', unnamed: 'a file' },
+  listing: { named: 'the listing', unnamed: 'a listing' },
+  install: { named: 'the connection', unnamed: 'a connection' },
+  release: { named: 'the release', unnamed: 'a release' },
+  inbox: { named: 'the inbox item', unnamed: 'an inbox item' },
+} as const;
+
+/** How a gate passes, in words. */
+const passNames: Record<GatePassValue, string> = {
+  human: 'A person passes it',
+  agent: "An agent's check passes it",
+  check: 'A connector check passes it',
+};
+
 const columnNames: Record<CardColumn, string> = {
   todo: 'To do',
   doing: 'In progress',

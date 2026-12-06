@@ -1592,6 +1592,92 @@ describe("each command calls one key-addressed route, which needs only its MCP t
   });
 });
 
+const emptyListingAnswer = {
+  dryRun: true,
+  created: [],
+  updated: [],
+  removed: [],
+  unchanged: 0,
+  overLimit: [],
+  untick: [],
+  files: [],
+};
+
+describe('turnkeel sync without gate files', () => {
+  const route = 'POST /api/v1/workspaces/acme/projects/APP/sync';
+  const answer = {
+    [route]: (body: unknown) => ({
+      dryRun: (body as { dryRun?: boolean }).dryRun === true,
+      gates: {
+        dryRun: false,
+        created: [],
+        updated: [],
+        removed: ['screens'],
+        held: [],
+        dropped: [],
+        changedSincePassed: [],
+        unchanged: 0,
+      },
+      listings: (body as { listings: unknown }).listings === null ? null : emptyListingAnswer,
+    }),
+  };
+  const gates = () => path.join(dir, '.turnkeel', 'gates');
+
+  it('with no gate files, no listing files and no docs.yml it refuses and sends nothing', async () => {
+    rmSync(gates(), { recursive: true });
+    const { deps, sent, err } = setup(answer);
+    expect(await run(deps, 'sync')).toBe(1);
+    expect(sent).toEqual([]);
+    expect(err[0]).toBe(messages.client.nothingToSync);
+    expect(err[0]).toMatch(/^Nothing to sync; nothing was sent/);
+  });
+
+  it('with an empty gates folder and nothing else it refuses and sends nothing', async () => {
+    writeFileSync(path.join(gates(), 'README.txt'), 'not a gate file');
+    const { deps, sent, err } = setup(answer);
+    expect(await run(deps, 'sync')).toBe(1);
+    expect(sent).toEqual([]);
+    expect(err[0]).toBe(messages.client.nothingToSync);
+  });
+
+  it('--all-removed sends the empty list on purpose, with or without the folder', async () => {
+    const { deps, sent } = setup(answer);
+    expect(await run(deps, 'sync', '--all-removed')).toBe(0);
+    rmSync(gates(), { recursive: true });
+    expect(await run(deps, 'sync', '--all-removed', '--dry-run')).toBe(0);
+    // Gates and listings, each as an empty list.
+    expect(sent.map((one) => [one.url.replace(/^.*\/projects\/APP/, ''), one.body])).toEqual([
+      ['/sync', { gates: [], listings: [], dryRun: true }],
+      ['/sync', { gates: [], listings: [], uploads: {} }],
+      ['/sync', { gates: [], listings: [], dryRun: true }],
+    ]);
+  });
+
+  it('--all-removed with gate files sends them, and marks every listing removed when no listing file is left', async () => {
+    writeFileSync(path.join(gates(), 'store.md'), '## A\n- id: a\n- waitsOn: @olive\n');
+    mkdirSync(path.join(dir, '.turnkeel', 'listings'));
+    const { deps, sent, out } = setup(answer);
+    // Without the switch the listings are left as they are, and the message says how.
+    expect(await run(deps, 'sync')).toBe(0);
+    expect(out).toContain(messages.client.noListingFiles);
+    expect((sent[0]?.body as { listings: unknown }).listings).toBeNull();
+    sent.length = 0;
+    expect(await run(deps, 'sync', '--all-removed')).toBe(0);
+    expect(sent.map((one) => one.body)).toEqual([
+      {
+        gates: [{ path: '.turnkeel/gates/store.md', text: '## A\n- id: a\n- waitsOn: @olive\n' }],
+        listings: [],
+        dryRun: true,
+      },
+      {
+        gates: [{ path: '.turnkeel/gates/store.md', text: '## A\n- id: a\n- waitsOn: @olive\n' }],
+        listings: [],
+        uploads: {},
+      },
+    ]);
+  });
+});
+
 describe('turnkeel sync writes the gates made in the app', () => {
   const changes = '/api/v1/workspaces/acme/projects/APP/gate-file-changes';
   const route = 'POST /api/v1/workspaces/acme/projects/APP/sync';

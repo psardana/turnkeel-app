@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { can } from '@turnkeel/core';
 import type { AgentSession } from '@turnkeel/protocol';
 import { CircleIcon, CircleXIcon, MinusIcon, TriangleAlertIcon, CheckIcon } from 'lucide-react';
@@ -7,7 +8,9 @@ import { HolderMark } from '@/components/holder-mark';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useSession, useWorkspace } from '@/features/session/session';
+import { ago, agentKeys, dismissSession, groupOf, sessionTitle } from '@/lib/agents';
 import { errorMessage } from '@/lib/api';
+import { formatDateTime, formatTimeWithSeconds } from '@/lib/dates';
 import { principalOf } from '@/lib/permissions';
 import { keys } from '@/lib/queries';
 import { toastFailure } from '@/lib/toast';
@@ -16,6 +19,40 @@ import { messages } from '@/messages';
 
 /** The project's key in a card's key: `APP` in `APP-12`. */
 const projectOf = (cardKey: string) => cardKey.slice(0, cardKey.lastIndexOf('-'));
+
+/**
+ * What a session is linked to, as a neutral tag in mono. A card's tag is a link to the
+ * card open on the Board; a gate's or a build's tag is plain.
+ */
+function LinkedTag({
+  linked,
+  slug,
+}: {
+  linked: NonNullable<AgentSession['linked']>;
+  slug: string;
+}) {
+  const label = messages.agents.linked(linked.kind, linked.key);
+  if (linked.kind !== 'card') {
+    return (
+      <Badge variant="neutral" className="font-mono">
+        {label}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="neutral" className="font-mono underline underline-offset-2" asChild>
+      <Link
+        to="/w/$ws/board"
+        params={{ ws: slug }}
+        search={{ project: projectOf(linked.key), card: linked.key }}
+        data-touch
+        className="ring-inside"
+      >
+        {label}
+      </Link>
+    </Badge>
+  );
+}
 
 /** A session's state as a state tag: an icon and a word, never colour alone. */
 function StateTag({ session }: { session: AgentSession }) {

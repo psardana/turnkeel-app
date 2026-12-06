@@ -61,6 +61,34 @@ const change = (value: unknown): [unknown, unknown] =>
 const oneOf = <T extends string>(options: readonly T[], value: unknown): T | null =>
   typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : null;
 
+/** The value after a change, or the value of a creation, as a name. */
+const nameAfter = (value: unknown): string | null => text(change(value)[1]);
+
+/** The names of the fields that changed, without those that only go along with a change. */
+const changedFields = (data: Record<string, unknown>, besides: readonly string[]) =>
+  Object.keys(data).filter((field) => !besides.includes(field));
+
+/**
+ * A line about an item (a session, file, build, gate, asset or decision): the verb, the
+ * item's noun and its name as the link.
+ * An item with no name in its event is called "a gate", "an asset" and so on: as the
+ * link where there is a place to open, else as plain words.
+ */
+function itemLine(
+  noun: { named: string; unnamed: string },
+  label: string | null,
+  link: ItemLink | null,
+  words: { verb: string; after: string },
+): Described {
+  if (label !== null) {
+    return { before: `${words.verb} ${noun.named}`, item: { label, link }, after: words.after };
+  }
+  if (link !== null) {
+    return { before: words.verb, item: { label: noun.unnamed, link }, after: words.after };
+  }
+  return { before: `${words.verb} ${noun.unnamed}`, item: null, after: words.after };
+}
+
 /**
  * Says what an event did, in the words of the catalogue. Event data is read
  * defensively: a field that is missing or has another shape leaves a shorter sentence.

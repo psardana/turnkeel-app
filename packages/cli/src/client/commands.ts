@@ -128,6 +128,8 @@ async function connect(
 
 /** A path segment, encoded. */
 const seg = encodeURIComponent;
+const ws = (config: ProjectConfig) => `/workspaces/${seg(config.workspace)}`;
+const proj = (config: ProjectConfig) => `${ws(config)}/projects/${seg(config.project)}`;
 
 /** Runs a client command. Returns the exit code. */
 export async function runClient(
@@ -698,6 +700,10 @@ function given(config: ProjectConfig, cwd: string, name: string): string {
   const file = path.resolve(cwd, name);
   if (underTurnkeel(config.root, file)) checkTurnkeelFile(config.root, file);
   return file;
+}
+
+function readGiven(config: ProjectConfig, file: string): string {
+  return underTurnkeel(config.root, file) ? readTurnkeelFile(config.root, file) : readFile(file);
 }
 
 function readFile(file: string): string {
