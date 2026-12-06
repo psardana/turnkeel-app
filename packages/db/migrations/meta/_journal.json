@@ -64,6 +64,13 @@
       "when": 1794436348822,
       "tag": "0008_gate_evidence_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794442764210,
+      "tag": "0009_asset_hashes_and_session_limits",
+      "breakpoints": true
     }
   ]
 }
