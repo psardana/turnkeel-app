@@ -15,6 +15,7 @@ import path from 'node:path';
 import { HUMAN_TEXT_NOTICE } from '@turnkeel/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../messages.js';
+import { clientCommands, runClient, type ClientDeps } from './commands.js';
 import { assertNoToken } from './hooks.js';
 import { clean, field, labelled } from './print.js';
 import { parseStepTemplate, TemplateError } from './templates.js';
@@ -1675,6 +1676,28 @@ describe('turnkeel sync without gate files', () => {
         uploads: {},
       },
     ]);
+  });
+});
+
+describe('the commands the shell reaches', () => {
+  it('every command runClient answers is one the shell hands to it', () => {
+    const folder = path.dirname(new URL(import.meta.url).pathname);
+    const text = readFileSync(path.join(folder, 'commands.ts'), 'utf8');
+    const start = text.indexOf('switch (command) {');
+    const body = text.slice(start, text.indexOf('\n    }\n', start));
+    const handled = [...body.matchAll(/^ {6}case '([a-z-]+)':/gm)].map((match) => match[1]);
+    expect(handled.length).toBeGreaterThan(20);
+    for (const name of handled) expect(clientCommands, name).toContain(name);
+  });
+});
+
+describe('the assistant', () => {
+  it('the CLI has no command for the assistant and names none of its endpoints', () => {
+    expect(clientCommands.some((name) => /assist|draft|catch|summar/i.test(name))).toBe(false);
+    const folder = path.dirname(new URL(import.meta.url).pathname);
+    for (const file of ['commands.ts', 'api.ts']) {
+      expect(readFileSync(path.join(folder, file), 'utf8')).not.toContain('/assistant');
+    }
   });
 });
 

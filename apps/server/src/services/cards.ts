@@ -73,6 +73,7 @@ import {
   recordDenied,
   reposOf,
 } from './access.js';
+import { assertDraftUsable } from './assistant.js';
 import { loadDirectory, type Directory } from './directory.js';
 import { boardForAgent, cardForAgent, cardViewForAgent, Labels } from './present.js';
 import { liveWorkspace } from './workspaces.js';

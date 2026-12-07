@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
+import { clearSuggestions } from '@/lib/assistant';
 import { CheckIcon, ChevronDownIcon, PlusIcon, UserIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Brand } from '@/components/brand';
