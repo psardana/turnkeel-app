@@ -1112,6 +1112,66 @@ describe('the assistant’s five variables', () => {
   });
 });
 
+describe.each(testEngines)('a name that the resolver never answers, on %s', (engine) => {
+  let t: TestServer;
+  let owner: Session;
+  const ws = 'my-workspace';
+
+  beforeAll(async () => {
+    t = await createTestServer(engine, {
+      mode: 'local',
+      runtime: {
+        assistant: {
+          // Stands for a DNS server that never answers.
+          resolve: () => new Promise(() => {}),
+          timings: { failedTestFloorMs: 0, testTimeoutMs: 500, idleMs: 500, totalMs: 2000 },
+          testsPerMinute: 1000,
+        },
+      },
+    });
+    owner = await t.localSession();
+    expect(
+      (
+        await t.post(
+          `/api/v1/workspaces/${ws}/projects`,
+          { name: 'Dns', key: 'DNS', slug: 'dns' },
+          owner,
+        )
+      ).status,
+    ).toBe(201);
+  }, 60_000);
+  afterAll(async () => {
+    await t.stop();
+  }, 60_000);
+
+  it('Test connection and a draft end within their limits', async () => {
+    const baseUrl = 'http://models.example.test/v1';
+    const started = Date.now();
+    const test = await t.post(
+      `/api/v1/workspaces/${ws}/assistant/test`,
+      { source: 'own', provider: 'openai-compatible', baseUrl },
+      owner,
+    );
+    expect(await bodyOf<TestAssistantResponse>(test)).toEqual({ ok: false, kind: 'timed_out' });
+    expect(Date.now() - started).toBeLessThan(3000);
+
+    await saveSettings(t, owner, ws, {
+      source: 'own',
+      provider: 'openai-compatible',
+      baseUrl,
+      model: 'm',
+      on: true,
+    });
+    const card = await cardWithLines(t, owner, ws, 'dns', { title: 'Never resolves' });
+    const drafted = Date.now();
+    const response = await catchUp(t, owner, ws, card.card.id);
+    expect(await response.text()).toContain('"code":"timed_out"');
+    expect(Date.now() - drafted).toBeLessThan(3000);
+    const called = (await eventsOf(t, ws)).filter((event) => event.type === 'assistant.called');
+    expect(called.at(-1)!.data.outcome).toBe('timed_out');
+  }, 20_000);
+});
+
 describe.each(testEngines)('the install’s key and a workspace’s own provider, on %s', (engine) => {
   let install: StubProvider;
   let own: StubProvider;

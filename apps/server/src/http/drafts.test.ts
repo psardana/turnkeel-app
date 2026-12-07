@@ -6,6 +6,8 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATA_LINE } from '../assistant/frame.js';
 import { instructionOf } from '../assistant/prompts.js';
+import { closeInterruptedCalls, finishCall, type StartedCall } from '../services/assistant.js';
+import type { ServiceContext } from '../services/context.js';
 import { asAgent, makeAgent, makeToken } from '../testing/agents.js';
 import {
   answerOf,
@@ -467,6 +469,69 @@ describe.each(testEngines)('assistant calls on %s', (engine) => {
       'refused',
     ]);
   }, 60_000);
+
+  it('token counts that are not whole numbers up to 2^31-1 are left out, and the call is recorded', async () => {
+    const card = await cardWithLines(t, w.member, 'acme', 'app', { title: 'Huge counts' });
+    for (const [inputTokens, outputTokens] of [
+      [1e20, 2 ** 31],
+      [-1, 1.5],
+    ]) {
+      stub.next({ kind: 'answer', pieces: ['Counted.'], inputTokens, outputTokens });
+      const events = await draftEvents(await catchUp(t, w.member, 'acme', card.card.id));
+      expect(events.at(-1)).toEqual({ event: 'done', data: { outcome: 'ok', truncated: false } });
+      await waitUntilNoneRunning(t);
+      const called = (await eventsOf(t, 'acme')).at(-1)!;
+      expect(called.type).toBe('assistant.called');
+      expect(called.data).toMatchObject({ callId: events[0]!.data.callId, outcome: 'ok' });
+      expect(called.data).not.toHaveProperty('inputTokens');
+      expect(called.data).not.toHaveProperty('outputTokens');
+    }
+  });
+
+  it('when the end of a call cannot be recorded with its counts, it is recorded without them', async () => {
+    const card = await cardWithLines(t, w.member, 'acme', 'app', { title: 'Retry the end' });
+    stub.next({ kind: 'stall' });
+    const sent = stub.generations().length;
+    const response = await catchUp(t, w.member, 'acme', card.card.id);
+    const { events, reader } = await readUntil(response, 'start');
+    while (stub.generations().length === sent) await new Promise((r) => setTimeout(r, 10));
+    const callId = String(events[0]!.data.callId);
+    const ctx = {
+      db: t.test.db,
+      caller: {
+        actor: { kind: 'user', id: w.ids.member, name: 'Mia Member' },
+        via: 'web',
+        tokenId: null,
+      },
+      requestId: '00000000-0000-4000-8000-000000000001',
+      logger: { info() {}, warn() {}, error() {} },
+    } as unknown as ServiceContext;
+    const workspaceId = (
+      await queryRows<{ id: string }>(
+        t.test.db,
+        sql`select workspace_id as id from assistant_calls where id = ${callId}`,
+      )
+    )[0]!.id;
+    // A count the column cannot hold makes the first write fail.
+    await finishCall(ctx, { workspaceId, row: { id: callId } } as unknown as StartedCall, {
+      outcome: 'ok',
+      truncated: false,
+      textReturned: false,
+      inputTokens: 2 ** 40,
+      outputTokens: 7,
+    });
+    const rows = await queryRows<{ outcome: string; input: number | null; output: number | null }>(
+      t.test.db,
+      sql`select outcome, input_tokens as input, output_tokens as output from assistant_calls where id = ${callId}`,
+    );
+    expect(rows).toEqual([{ outcome: 'ok', input: null, output: null }]);
+    const called = (await eventsOf(t, 'acme')).filter(
+      (event) => event.type === 'assistant.called' && event.data.callId === callId,
+    );
+    expect(called).toHaveLength(1);
+    await reader.cancel();
+    await waitUntilNoneRunning(t);
+  });
 
   it('cuts a Catch me up answer at 2,000 characters, which a status line holds, and an item at 24,000, oldest part first, and says so', async () => {
     const lines = Array.from(

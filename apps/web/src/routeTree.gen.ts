@@ -89,6 +89,11 @@ const AppWWsSettingsAgentsRoute = AppWWsSettingsAgentsRouteImport.update({
   path: '/agents',
   getParentRoute: () => AppWWsSettingsRoute,
 } as any)
+const AppWWsSettingsAssistantRoute = AppWWsSettingsAssistantRouteImport.update({
+  id: '/assistant',
+  path: '/assistant',
+  getParentRoute: () => AppWWsSettingsRoute,
+} as any)
 const AppWWsSettingsMembersRoute = AppWWsSettingsMembersRouteImport.update({
   id: '/members',
   path: '/members',

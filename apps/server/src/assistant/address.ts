@@ -3,6 +3,7 @@ import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { isIP, isIPv4, type LookupFunction } from 'node:net';
 import type { HostKind } from '@turnkeel/protocol';
+import { DNS_TIMEOUT_MS, DNS_TRIES } from './limits.js';
 
 /*
  * Where a base URL may point, and every connection to a model host. Nothing else in the server opens a connection to one.
@@ -280,6 +281,60 @@ export type Resolver = (
   hostname: string,
   signal: AbortSignal,
 ) => Promise<{ address: string; family: number }[]>;
+
+/** Rejects when `signal` is aborted, so a lookup never outlives its request. */
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    if (signal.aborted) reject(new LookupFailedError('aborted'));
+    else
+      signal.addEventListener('abort', () => reject(new LookupFailedError('aborted')), {
+        once: true,
+      });
+  });
+}
+
+/**
+ * The resolver of the running server: Node's c-ares resolver, which asks the DNS
+ * servers on the event loop with a timeout and a number of tries, and can be cancelled.
+ * `dns.lookup` is not used: it runs `getaddrinfo` on libuv's shared thread pool, where a
+ * lookup that hangs holds a thread and cannot be stopped. So `/etc/hosts` is not read.
+ * `localhost` and a name under `.localhost` are the loopback addresses and ask no server
+ * (RFC 6761).
+ */
+export function createSystemResolver(
+  options: { timeoutMs?: number; tries?: number; servers?: string[] } = {},
+): Resolver {
+  return async (hostname, signal) => {
+    if (isLocalhostName(hostname)) {
+      return [
+        { address: '127.0.0.1', family: 4 },
+        { address: '::1', family: 6 },
+      ];
+    }
+    const resolver = new DnsResolver({
+      timeout: options.timeoutMs ?? DNS_TIMEOUT_MS,
+      tries: options.tries ?? DNS_TRIES,
+    });
+    if (options.servers) resolver.setServers(options.servers);
+    const cancel = () => resolver.cancel();
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const [v4, v6] = await Promise.race([
+        Promise.allSettled([resolver.resolve4(hostname), resolver.resolve6(hostname)]),
+        untilAborted(signal),
+      ]);
+      const found = [
+        ...(v4.status === 'fulfilled' ? v4.value.map((address) => ({ address, family: 4 })) : []),
+        ...(v6.status === 'fulfilled' ? v6.value.map((address) => ({ address, family: 6 })) : []),
+      ];
+      if (found.length === 0) throw new LookupFailedError('no address');
+      return found;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      resolver.cancel();
+    }
+  };
+}
 
 export const systemResolver: Resolver = createSystemResolver();
 

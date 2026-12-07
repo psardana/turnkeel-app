@@ -210,6 +210,17 @@ const areaNames: Record<EventArea, string> = {
   import: 'Import',
 };
 
+/** How a call of the assistant ended, after "asked the assistant to catch up". */
+function assistantOutcome(outcome: string | null): string {
+  const how: Record<string, string> = {
+    stopped: 'and stopped it',
+    refused: 'and the provider refused it',
+    timed_out: 'and it took too long',
+    interrupted: 'and a stopped server cut it short',
+  };
+  return outcome === null ? '' : (how[outcome] ?? '');
+}
+
 /** The fields of the assistant's settings, as Activity names them. */
 const assistantFieldNames: Record<string, string> = {
   source: 'provider source',
@@ -2199,6 +2210,178 @@ export const messages = {
       `The host is now ${host}. The assistant is off until you turn it on again.`,
     demo: 'The demo workspace has no assistant. Remove the demo data and set it up in a workspace of your own.',
     saved: 'Saved',
+  },
+
+  /** Planning on the card, in Your turn, Launch and Testing, and in the settings. */
+  planning: {
+    // Dates
+    dueDate: 'Due date',
+    startDate: 'Start date',
+    noDueDate: 'No due date',
+    noStartDate: 'No start date',
+    notSet: 'Not set',
+    // Milestone and labels
+    milestone: 'Milestone',
+    noMilestone: 'No milestone',
+    milestoneValue: (name: string) => `Milestone: ${name}`,
+    labels: 'Labels',
+    noLabels: 'None',
+    chooseLabels: 'Labels…',
+    newLabelMenu: 'New label…',
+    newLabel: 'New label',
+    editLabel: 'Edit label',
+    labelName: 'Name',
+    labelColour: 'Colour',
+    addLabel: 'Add label',
+    colourNames: {
+      blue: 'Blue',
+      violet: 'Violet',
+      pink: 'Pink',
+      green: 'Green',
+      plum: 'Plum',
+      slate: 'Slate',
+    },
+    labelAdded: (name: string) => `Added the label ${name}.`,
+    // The checklist
+    checklist: 'Checklist',
+    count: (done: number, of: number) => `${done} of ${of}`,
+    addItem: 'Add an item',
+    addChecklist: 'Add checklist',
+    itemOptions: (n: number) => `Options for item ${n}`,
+    itemText: (n: number) => `Item ${n}`,
+    checklistFull: 'A card holds at most 50 items.',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    tickNotSaved: 'The tick was not saved.',
+    itemDone: 'done',
+    itemNotDone: 'not done',
+    // More
+    more: 'More',
+    // Repeat
+    repeat: 'Repeat…',
+    repeatTitle: 'Repeat this card',
+    repeatIntro:
+      'A rule makes a card like this one on each of its dates, once the card it made last is done. This card stays as it is.',
+    every: 'Every',
+    unit: 'Unit',
+    unitNames: { day: 'days', week: 'weeks', month: 'months' },
+    weekdays: 'On',
+    weekdayShort: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    weekdayLong: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+    monthDay: 'Day of the month',
+    monthDayHint: 'In a month without that day, the card comes on its last day.',
+    firstCardOn: 'First card on',
+    dueAfter: 'Due',
+    daysAfter: 'days after it appears',
+    nextCards: (dates: readonly string[]) => `Next cards: ${dates.join(', ')}`,
+    makeRule: 'Make rule',
+    saveRule: 'Save rule',
+    ruleMade: 'Made a rule from this card.',
+    ruleSaved: 'Saved the rule.',
+    fromRule: 'From a rule',
+    repeatField: 'Repeat',
+    ruleRemoved: 'Its rule was removed.',
+    pickWeekday: 'Name one or more weekdays.',
+    everyRange: (max: number) => `Use a whole number from 1 to ${max}.`,
+    monthDayRange: 'Use a day from 1 to 31.',
+    dueAfterRange: 'Use a whole number of days from 0 to 365.',
+    dateNeeded: 'Enter a date.',
+    // Time
+    time: 'Time',
+    addTime: 'Add time',
+    editTime: 'Edit time',
+    date: 'Date',
+    hours: 'Hours',
+    minutes: 'Minutes',
+    note: 'Note',
+    timeRange: 'Enter at least 1 minute and at most 24 hours.',
+    timeAdded: 'Added the time.',
+    timeSaved: 'Saved the time.',
+    timeRemoved: 'Removed the time.',
+    entryOptions: (date: string) => `Options for the time of ${date}`,
+    removeTimeTitle: 'Remove this time?',
+    removeTimeBody: (time: string, date: string) =>
+      `${time} on ${date} is taken off the card. This cannot be undone.`,
+    // The workspace's settings
+    planningTitle: 'Planning',
+    timeZone: 'Time zone',
+    timeZoneHint: 'Overdue cards and the dates of recurring cards go by the days of this zone.',
+    timeZoneSaved: (zone: string) => `The time zone is now ${zone}.`,
+    switches: {
+      recurring: { name: 'Recurring cards', sentence: 'Cards made again on a schedule.' },
+      timeTracking: {
+        name: 'Time tracking',
+        sentence: 'People record the time they spent on a card.',
+      },
+      gantt: {
+        name: 'Gantt view',
+        sentence: 'Cards drawn as bars between a start and a due date.',
+      },
+      savedViews: {
+        name: 'Saved views',
+        sentence: 'A Board view with its filters, kept under a name.',
+      },
+    },
+    switchesNote:
+      'Turning one off hides it everywhere. Its data is kept and comes back when it is turned on.',
+    switchOn: (name: string) => `${name} is on.`,
+    switchOff: (name: string) => `${name} is off.`,
+    readOnlySwitches: 'Only an Owner or Admin can change the time zone and turn these on or off.',
+    // A project's settings
+    milestones: 'Milestones',
+    newMilestone: 'New milestone',
+    addMilestone: 'Add milestone',
+    editMilestone: 'Edit milestone',
+    launchTag: 'Launch',
+    makeLaunch: 'Make it the launch milestone',
+    launchMade: (name: string) => `${name} is now the launch milestone.`,
+    milestoneKey: 'Key',
+    milestoneKeyHint:
+      'Lower-case letters, digits and hyphens. A gate file names the milestone by it.',
+    milestoneName: 'Name',
+    milestoneOn: 'Date',
+    milestoneDescription: 'Description',
+    milestoneSaved: (name: string) => `Saved the milestone ${name}.`,
+    noMilestonesTitle: 'No milestones yet',
+    noMilestonesBody: 'A milestone is a named date of the project, such as a beta or the launch.',
+    namedByGates: (files: readonly string[]) =>
+      `Named by ${listOf(files)}. It can be removed once no gate file names it.`,
+    optionsFor: (name: string) => `Options for ${name}`,
+    removeMilestoneTitle: (name: string) => `Remove the milestone ${name}?`,
+    removeLabelTitle: (name: string) => `Remove the label ${name}?`,
+    takenOff: (count: number | null) =>
+      count === null
+        ? 'It is taken off every card that has it.'
+        : count === 1
+          ? 'It is taken off 1 card.'
+          : `It is taken off ${count} cards.`,
+    removeNote: 'Removing cannot be undone here.',
+    removed: (name: string) => `Removed ${name}.`,
+    labelsTitle: 'Labels',
+    noLabelsTitle: 'No labels yet',
+    noLabelsBody: 'A label is a tag that the project’s cards carry, such as Bug or Store.',
+    labelSaved: (name: string) => `Saved the label ${name}.`,
+    rulesTitle: 'Recurring cards',
+    noRulesTitle: 'No recurring cards yet',
+    noRulesBody: 'Open a card and choose Repeat… in its More menu to make one.',
+    active: 'Active',
+    paused: 'Paused',
+    pause: 'Pause',
+    resume: 'Resume',
+    editRule: 'Edit rule',
+    ruleOptions: (title: string) => `Options for the rule ${title}`,
+    removeRuleTitle: (title: string) => `Remove the rule ${title}?`,
+    removeRuleBody: 'No card is made from it after this. The cards it made stay.',
+    ownerGone: 'Its owner can no longer hold a card, so its cards are made unassigned.',
+    rulePaused: 'Paused the rule.',
+    ruleWaits: (key: string) => `Waits for ${key} to be done`,
+    ruleNextOn: (date: string) => `Next card on ${date}`,
+    ruleResumed: 'Resumed the rule.',
+    // Launch and Testing
+    launchMilestone: (name: string) => `Follows the milestone ${name}`,
+    buildMilestone: 'Milestone',
+    buildMilestoneSaved: (name: string | null) =>
+      name === null ? 'The build is in no milestone now.' : `The build is in ${name} now.`,
   },
 
   pwa: {

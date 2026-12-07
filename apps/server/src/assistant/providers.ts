@@ -3,6 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AssistantProvider as ProviderKind } from '@turnkeel/protocol';
 import type { HostClient, HostResponse } from './address.js';
+import {
+  STREAM_MAX_BYTES,
+  STREAM_MAX_EVENT_BYTES,
+  STREAM_MAX_LINE_BYTES,
+  TEST_MAX_BYTES,
+  TEST_MAX_MODEL_NAME,
+  TEST_MAX_MODELS,
+} from './limits.js';
 
 /*
  * The provider interface and its two adapters. Both use the server's own HTTP client of
@@ -133,6 +141,16 @@ export function modelNamesOf(text: string): string[] {
 }
 
 const LF = 0x0a;
+const CR = 0x0d;
+
+/** The first CR or LF in `chunk` from `from` on, or -1. Only the bytes given are looked at. */
+function lineBreakIn(chunk: Buffer, from: number): number {
+  for (let i = from; i < chunk.length; i += 1) {
+    const byte = chunk[i];
+    if (byte === LF || byte === CR) return i;
+  }
+  return -1;
+}
 
 /**
  * The server-sent events of an answer, as `{ event, data }`, read within bounds: at

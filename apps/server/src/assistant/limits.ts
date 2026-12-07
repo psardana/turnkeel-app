@@ -44,4 +44,14 @@ export const TEST_MAX_MODEL_NAME = 200;
 
 /** A workspace's cap unless an Owner or Admin sets another, and the install's unless set. */
 export const DEFAULT_DAILY_CAP = 100;
+
+/** The most bytes the server reads of one generation's stream; past it the call is refused. */
+export const STREAM_MAX_BYTES = 2 * 1024 * 1024;
+
+/** The longest line, and the largest event, of a provider's stream; past either the call is refused. */
+export const STREAM_MAX_LINE_BYTES = 64 * 1024;
+export const STREAM_MAX_EVENT_BYTES = 64 * 1024;
+
+/** How long the resolver waits for a DNS server, and how many times it asks. */
+export const DNS_TIMEOUT_MS = 2_000;
 export const DNS_TRIES = 2;
