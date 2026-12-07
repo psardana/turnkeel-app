@@ -9,6 +9,7 @@ import { LOCAL_SESSION_COOKIE, LOCAL_SESSION_MAX_AGE_SECONDS } from '../auth/loc
 import { safeError } from '../log.js';
 import { messages } from '../messages.js';
 import { agentRoutes } from '../routes/agents.js';
+import { assistantRoutes } from '../routes/assistant.js';
 import { cardRoutes } from '../routes/cards.js';
 import { eventRoutes } from '../routes/events.js';
 import { hookRoutes, sessionRoutes } from '../routes/sessions.js';
