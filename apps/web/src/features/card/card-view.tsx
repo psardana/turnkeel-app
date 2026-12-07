@@ -45,6 +45,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { useCatchUp } from '@/features/assistant/catch-up';
+import { SuggestionBox } from '@/features/assistant/suggestion-box';
 import { useSession, useWorkspace } from '@/features/session/session';
 import { errorMessage, isNotFound } from '@/lib/api';
 import { historyOf } from '@/lib/card-history';
