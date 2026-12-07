@@ -1,6 +1,7 @@
 import { deleteExpiredIdempotencyRecords, type Database } from '@turnkeel/db';
 import type { Logger } from '../log.js';
 import { messages } from '../messages.js';
+import { closeInterruptedCalls } from '../services/assistant.js';
 import { removeUnfinishedUploads } from '../services/files.js';
 import { markStaleSessions } from '../services/sessions.js';
 import type { FileStorage } from '../files/storage.js';
@@ -17,6 +18,9 @@ export const REMOVE_UNFINISHED_UPLOADS = 'files.remove-unfinished';
 
 /** Closes assistant calls that a stopped server left running for ten minutes. */
 export const CLOSE_INTERRUPTED_CALLS = 'assistant.close-interrupted';
+
+/** Runs the connector installs that are due on their schedule. */
+export const RUN_DUE_CONNECTORS = 'connectors.run-due';
 
 /** Every hour, at seventeen minutes past. */
 const HOURLY = '17 * * * *';

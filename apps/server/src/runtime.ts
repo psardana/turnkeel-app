@@ -28,7 +28,20 @@ import { createJobRunner, defineJobs, type JobRunner } from './jobs/index.js';
 import { claimDataDir, databaseDir } from './local/data-dir.js';
 import { safeError, silentLogger, type Logger } from './log.js';
 import { createMailer, type Mailer } from './mail/mailer.js';
+import { createHostClient, type Resolver } from './assistant/address.js';
+import {
+  createTestLimiter,
+  defaultTimings,
+  type AssistantRuntime,
+  type AssistantTimings,
+} from './services/assistant.js';
 import { createDeniedLimiter } from './services/denials.js';
+import {
+  keyFromVariable,
+  loadOrCreateKeyFile,
+  secretBoxFromKey,
+  type SecretBox,
+} from './secrets/secrets.js';
 import { createHookRefusals } from './services/sessions.js';
 import { folderStorage, s3Storage, type FileStorage } from './files/storage.js';
 import { messages } from './messages.js';
