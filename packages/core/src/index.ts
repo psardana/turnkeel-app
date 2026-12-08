@@ -30,6 +30,7 @@ export {
 export { checkBlockedBy, type BlockedByProblem, type BlockingEdge } from './blocked.js';
 export { can, canReach, type Place } from './can.js';
 export { type Allowed, type Decision, type Denied } from './decision.js';
+export { canReadEvent, streamShowsActor, type EventToRead } from './events.js';
 export {
   newForAgent,
   newForPerson,

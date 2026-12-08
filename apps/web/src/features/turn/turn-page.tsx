@@ -53,8 +53,21 @@ import {
 import { usePhone, useMediaQuery } from '@/lib/media';
 import { takeViewHeadingFocus, useSheetTitleFocus } from '@/lib/return-focus';
 import { projectsQuery } from '@/lib/queries';
+import { buildHolders, buildQuery, buildsQuery } from '@/lib/testing';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
+import {
+  indexOfItem,
+  itemValue,
+  kindsOf,
+  lineItemValue,
+  openKeyOf,
+  parseItem,
+  stepsBuildOf,
+  withItem,
+  withStart,
+  type TurnSearch,
+} from './search';
 
 const route = getRouteApi('/_app/w/$ws/turn');
 
@@ -142,6 +155,8 @@ export function TurnPage() {
   // Where the open item came from, so Previous and Next follow that list. It
   // is kept from render to render: an item whose line leaves the list keeps its place.
   const mineIndex = indexOfItem(mineLines, itemKey, lineItem);
+  // A line is open in one list only: the viewer's own first.
+  const othersIndex = mineIndex !== -1 ? -1 : indexOfItem(othersLines, itemKey, lineItem);
   const [kept, setKept] = useState<{ item: string; list: 'mine' | 'others'; index: number } | null>(
     null,
   );
@@ -172,6 +187,45 @@ export function TurnPage() {
   });
   const cardId =
     item?.kind !== 'card' ? null : (line?.ref.id ?? (lookup.isSuccess ? lookup.data : undefined));
+  // A build's id: from its line, else looked up by its key among the project's builds,
+  // archived ones included, as a link opens an item all the same.
+  const named = item?.kind === 'steps' ? buildSearchOf(item.id, project) : null;
+  const buildLookup = useQuery({
+    ...buildsQuery(workspace.slug, named?.project ?? '', { archived: true }),
+    enabled: named !== null && named.project !== undefined && line === undefined,
+  });
+  const buildId =
+    item?.kind !== 'steps'
+      ? null
+      : line?.kind === 'steps'
+        ? line.ref.id
+        : named?.project === undefined || buildLookup.isError
+          ? null
+          : buildLookup.isSuccess
+            ? (buildLookup.data.items.find(
+                (build) => build.key.toLowerCase() === named.build.toLowerCase(),
+              )?.id ?? null)
+            : undefined;
+
+  // An inbox item's project, for Open in Inbox: from its line, else from the item itself.
+  const inboxItem = useQuery({
+    ...inboxItemQuery(workspace.slug, item?.id ?? ''),
+    enabled: item?.kind === 'inbox' && line === undefined,
+    retry: false,
+  });
+
+  // What was New for the viewer on the open line when it was opened: the line keeps it
+  // while the item stays open, as the pane keeps its labels.
+  const openNew =
+    line !== undefined && mineIndex !== -1 && 'newForYou' in line.context
+      ? line.context.newForYou
+      : null;
+  const [heldNew, setHeldNew] = useState<{ item: string; count: number } | null>(null);
+  if (itemKey === null) {
+    if (heldNew !== null) setHeldNew(null);
+  } else if (heldNew?.item !== itemKey && openNew !== null) {
+    setHeldNew({ item: itemKey, count: openNew });
+  }
 
   const listRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -1595,6 +1649,78 @@ function NowWith({ cardId, viewer, names }: { cardId: string; viewer: Ref; names
       )}
     </p>
   );
+}
+
+/** "Now with" and the holders, or "Nobody's turn now.". Nothing while it is the viewer's. */
+function NowWithHolders({
+  holders,
+  viewer,
+  names,
+}: {
+  holders: readonly Ref[];
+  viewer: Ref;
+  names: Names;
+}) {
+  if (holders.some((holder) => sameRef(holder, viewer))) return null;
+  return (
+    <p
+      role="status"
+      className="mb-4 flex flex-wrap items-center gap-1.5 text-meta text-foreground-soft"
+    >
+      {holders.length === 0 ? (
+        messages.turn.nobodyNow
+      ) : (
+        <>
+          {messages.turn.nowWith}
+          {holders.map((holder) => (
+            <HolderMark
+              key={`${holder.kind}:${holder.id}`}
+              holder={holderOfRef(holder, viewer, names)}
+            />
+          ))}
+        </>
+      )}
+    </p>
+  );
+}
+
+/** Whose turn a build's steps are now, from the build's own turn. */
+function StepsNowWith({ buildId, viewer, names }: { buildId: string; viewer: Ref; names: Names }) {
+  const { slug } = useWorkspace();
+  const view = useQuery(buildQuery(slug, buildId)).data;
+  if (!view) return null;
+  return <NowWithHolders holders={buildHolders(view)} viewer={viewer} names={names} />;
+}
+
+/**
+ * Whose turn a session is now: nobody once it no longer
+ * needs anyone; while it does, its agent's owner, as Waiting on others names them.
+ */
+function SessionNowWith({
+  id,
+  others,
+  viewer,
+  names,
+}: {
+  id: string;
+  others: readonly TurnLine[];
+  viewer: Ref;
+  names: Names;
+}) {
+  const workspace = useWorkspace();
+  const sessions = useInfiniteQuery(sessionsQuery(workspace.slug));
+  const session = sessionsOf(sessions.data?.pages).find(
+    (one) => one.id.toLowerCase() === id.toLowerCase(),
+  );
+  if (!session) return null;
+  // The owner's id is not in the session; the turn's holder is all that matters here.
+  const turn = sessionTurn({ state: session.state, ownerUserId: viewer.id });
+  if (turn.holder === null) return <NowWithHolders holders={[]} viewer={viewer} names={names} />;
+  const line = others.find(
+    (other) => other.kind === 'session' && other.ref.id.toLowerCase() === id.toLowerCase(),
+  );
+  const holder = line ? refOfTurn(line.turn) : null;
+  return holder ? <NowWithHolders holders={[holder]} viewer={viewer} names={names} /> : null;
 }
 
 /** "Now with" and the holder of a turn, or "Nobody's turn now.". */

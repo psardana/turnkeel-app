@@ -155,6 +155,53 @@ describe('a Steps line says what is New for the viewer', () => {
   });
 });
 
+describe('a Steps line tells a Tester nothing of feedback they may not read (R4)', () => {
+  it('a Tester who posted the build gets feedback 0 in their line, a Member who reads notes the count', async () => {
+    const { turnLines } = await import('./index.js');
+    const lineFor = (viewer: ReturnType<typeof personPrincipal>, id: string) =>
+      turnLines({
+        viewer,
+        workspaceId: ws,
+        today: '2026-11-12',
+        items: [],
+        builds: [
+          {
+            id: 'b1',
+            projectId: p1,
+            key: 'tf-1',
+            title: 'First build',
+            build: {
+              testers: [id],
+              postedBy: { kind: 'user', id },
+              agentReadAt: null,
+              archivedAt: null,
+            },
+            steps: [
+              { id: 's1', featureId: f1, removedAt: null, changedAt: at(1), createdAt: at(1) },
+              { id: 's2', featureId: f1, removedAt: null, changedAt: at(1), createdAt: at(1) },
+            ],
+            // Their own note on s1: s1 waits on them, who posted, for feedback; s2 to test.
+            feedback: { notes: [{ stepId: 's1', userId: id, at: at(2) }], marks: [] },
+          },
+        ],
+      }).mine;
+    const tester = personPrincipal({
+      userId: dana,
+      memberships: [{ workspaceId: ws, role: null, projectRoles: { [p1]: 'tester' } }],
+    });
+    const asTester = lineFor(tester, dana);
+    expect(asTester).toHaveLength(1);
+    expect(asTester[0]!.context).toMatchObject({ toTest: 1, feedback: 0 });
+    // They posted it: their own ref is theirs to read.
+    expect(asTester[0]!.from).toEqual({ kind: 'user', id: dana });
+    const member = personPrincipal({
+      userId: mia,
+      memberships: [{ workspaceId: ws, role: 'member', projectRoles: {} }],
+    });
+    expect(lineFor(member, mia)[0]!.context).toMatchObject({ toTest: 1, feedback: 1 });
+  });
+});
+
 describe('a Steps line counts what is done of the steps that are left', () => {
   it('a tick counts as done, and a removed step is in neither done nor of', async () => {
     const { turnLines } = await import('./index.js');

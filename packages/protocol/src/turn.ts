@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentText, noticeField, personText, type TextKinds } from './human-text.js';
 import { dateSchema, idSchema, timestampSchema } from './ids.js';
 import { pageLimitSchema, DEFAULT_PAGE_SIZE } from './pagination.js';
+import { refKinds, refSchema } from './ref.js';
 
 /**
  * Why an item waits on whom: one word. The card table has six. A step that

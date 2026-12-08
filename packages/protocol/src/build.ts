@@ -3,6 +3,8 @@ import { authorMarkers } from './card.js';
 import { commonFields } from './common.js';
 import { agentText, noticeField, personText, type TextKinds } from './human-text.js';
 import { idSchema, timestampSchema } from './ids.js';
+import { principalKinds, principalRefSchema } from './principal.js';
+import { refKinds, refSchema } from './ref.js';
 import { filledText, itemKeySchema, longText, oneLineText } from './text.js';
 
 /** What a build runs on. */
@@ -44,6 +46,12 @@ export const repoPathSchema = z
  * gets the full ref.
  */
 export const kindOnlyRefSchema = z.strictObject({ kind: z.enum(refKinds) });
+export const refOrKindSchema = z.union([refSchema, kindOnlyRefSchema]);
+export type RefOrKind = z.infer<typeof refOrKindSchema>;
+const principalOrKindSchema = z.union([
+  principalRefSchema,
+  z.strictObject({ kind: z.enum(principalKinds) }),
+]);
 
 /** An agent's own run of a step. */
 function agentRunOf<Always extends z.ZodType, Marked extends z.ZodType>(
@@ -367,6 +375,12 @@ export const deletedNoteSchema = z.strictObject({
   userId: idSchema,
   deleted: z.literal(true),
 });
+
+export type DeletedNote = z.infer<typeof deletedNoteSchema>;
+
+export const putNoteAnswerSchema = z.union([stepNoteSchema, deletedNoteSchema]);
+
+export type PutNoteAnswer = z.infer<typeof putNoteAnswerSchema>;
 
 /** `PUT /steps/:id/mark` and `PUT /features/:id/mark`: a person's own done mark. */
 export const putMarkRequestSchema = z.strictObject({

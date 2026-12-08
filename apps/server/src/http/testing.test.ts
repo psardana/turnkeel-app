@@ -416,4 +416,243 @@ describe.each(testEngines)('Testing on %s', (engine) => {
       await bodyOf<unknown>(await t.get(`/api/v1/builds/${view.build.id}`, w.member)),
     ).toBeTruthy();
   });
+
+  /** A build of its own, posted by the Owner in a project of the test's own. */
+  const ownBuild = async (projectKey: string, key: string) => {
+    const response = await t.put(
+      `/api/v1/workspaces/acme/projects/${projectKey}/builds/${key}`,
+      { build: { title: `Build ${key}`, platform: 'web' }, features: post.features },
+      w.owner,
+    );
+    expect(response.status).toBe(200);
+    return buildViewSchema.parse(await response.json());
+  };
+
+  it('every write to a build of an archived project is refused with 409; a seen mark is not a write', async () => {
+    expect(
+      (
+        await t.post(
+          '/api/v1/workspaces/acme/projects',
+          { name: 'Old', key: 'OLD', slug: 'old' },
+          w.owner,
+        )
+      ).status,
+    ).toBe(201);
+    const old = await ownBuild('OLD', 'old-1');
+    const open = stepOf('open', old);
+    expect(
+      (await t.put(`/api/v1/steps/${open.id}/note`, { text: 'Before.' }, w.owner)).status,
+    ).toBe(200);
+    expect((await t.post('/api/v1/workspaces/acme/projects/old/archive', {}, w.owner)).status).toBe(
+      200,
+    );
+    const events = (await eventsOf(t, 'acme')).length;
+
+    const writes: [string, Promise<Response>][] = [
+      ['note', t.put(`/api/v1/steps/${open.id}/note`, { text: 'After.' }, w.owner)],
+      ['mark', t.put(`/api/v1/steps/${open.id}/mark`, { done: true }, w.owner)],
+      [
+        'feature mark',
+        t.put(`/api/v1/features/${old.features[0]!.feature.id}/mark`, { done: true }, w.owner),
+      ],
+      ['reply', t.post(`/api/v1/steps/${open.id}/replies`, { text: 'Thanks.' }, w.owner)],
+      [
+        'testers',
+        t.put(`/api/v1/builds/${old.build.id}/testers`, { testers: [w.ids.member] }, w.owner),
+      ],
+      ['archive', t.post(`/api/v1/builds/${old.build.id}/archive`, {}, w.owner)],
+      ['feedback read', t.post(`/api/v1/builds/${old.build.id}/feedback/read`, {}, w.owner)],
+      [
+        'feedback read by project',
+        t.post('/api/v1/workspaces/acme/projects/old/feedback/read', {}, w.owner),
+      ],
+    ];
+    for (const [what, sent] of writes) {
+      const response = await sent;
+      expect({ what, status: response.status }).toEqual({ what, status: 409 });
+      expect({ what, code: (await errorOf(response)).code }).toEqual({
+        what,
+        code: 'project_archived',
+      });
+    }
+    expect((await eventsOf(t, 'acme')).length).toBe(events);
+    // Opening a feature is the person's own view state, not a write to the project.
+    expect(
+      (await t.post(`/api/v1/features/${old.features[0]!.feature.id}/seen`, {}, w.owner)).status,
+    ).toBe(200);
+  });
+
+  it('a tick on a removed step is refused with 409 step_removed, as a note is', async () => {
+    const own = await ownBuild('APP', 'removed-1');
+    const send = stepOf('send', own);
+    // Posted again without the step "send": it is removed.
+    const again = await t.put(
+      '/api/v1/workspaces/acme/projects/APP/builds/removed-1',
+      {
+        build: { title: 'Build removed-1', platform: 'web' },
+        features: [
+          { ...post.features[0]!, steps: [post.features[0]!.steps[0]!] },
+          post.features[1]!,
+        ],
+      },
+      w.owner,
+    );
+    expect(again.status).toBe(200);
+    const mark = await t.put(`/api/v1/steps/${send.id}/mark`, { done: true }, w.owner);
+    expect(mark.status).toBe(409);
+    expect((await errorOf(mark)).code).toBe('step_removed');
+    const note = await t.put(`/api/v1/steps/${send.id}/note`, { text: 'Late.' }, w.owner);
+    expect(note.status).toBe(409);
+    expect((await errorOf(note)).code).toBe('step_removed');
+  });
+
+  it('a note saved with a rev other than 0 when there is no note is a conflict, and nothing is written', async () => {
+    const own = await ownBuild('APP', 'rev-1');
+    const open = stepOf('open', own);
+    const stale = await t.put(
+      `/api/v1/steps/${open.id}/note`,
+      { text: 'From a tab that saw a note.', rev: 3 },
+      w.owner,
+    );
+    expect(stale.status).toBe(409);
+    const body = (await stale.json()) as { error: { code: string }; current: unknown };
+    expect(body.error.code).toBe('rev_mismatch');
+    expect(body.current).toBeNull();
+    const after = buildViewSchema.parse(
+      await (await t.get(`/api/v1/builds/${own.build.id}`, w.owner)).json(),
+    );
+    expect(after.features[0]!.steps[0]!.notes).toEqual([]);
+    expect(
+      (await t.put(`/api/v1/steps/${open.id}/note`, { text: 'First.', rev: 0 }, w.owner)).status,
+    ).toBe(200);
+  });
+
+  it('a note of only white space deletes the person’s note, so the step waits on them again', async () => {
+    const own = await ownBuild('APP', 'blank-1');
+    const open = stepOf('open', own);
+    const toTest = async () =>
+      turnAnswerSchema
+        .parse(
+          await (
+            await t.get('/api/v1/workspaces/acme/turn?project=APP&list=mine', w.tester)
+          ).json(),
+        )
+        .lines.find((entry) => entry.kind === 'steps' && entry.ref.id === own.build.id)?.count;
+    expect(await toTest()).toBe(3);
+    const written = await t.put(
+      `/api/v1/steps/${open.id}/note`,
+      { text: 'It closed.', rev: 0 },
+      w.tester,
+    );
+    expect(written.status).toBe(200);
+    expect(await toTest()).toBe(2);
+    const events = (await eventsOf(t, 'acme')).length;
+    const blank = await t.put(`/api/v1/steps/${open.id}/note`, { text: '  \n ', rev: 1 }, w.tester);
+    expect(blank.status).toBe(200);
+    expect(await blank.json()).toEqual({
+      stepId: open.id,
+      userId: w.ids.tester,
+      deleted: true,
+    });
+    const view = buildViewSchema.parse(
+      await (await t.get(`/api/v1/builds/${own.build.id}`, w.tester)).json(),
+    );
+    expect(view.features[0]!.steps[0]!.notes).toEqual([]);
+    expect(await toTest()).toBe(3);
+    const added = (await eventsOf(t, 'acme')).slice(events);
+    expect(added.map((event) => [event.type, event.data])).toEqual([
+      ['step.noted', { rev: [1, null], text: '' }],
+    ]);
+    // A blank note where there is none writes nothing.
+    const again = await t.put(`/api/v1/steps/${open.id}/note`, { text: ' ', rev: 0 }, w.tester);
+    expect(again.status).toBe(200);
+    expect((await eventsOf(t, 'acme')).length).toBe(events + 1);
+    // A note can be written again from nothing.
+    expect(
+      (await t.put(`/api/v1/steps/${open.id}/note`, { text: 'Back.', rev: 0 }, w.tester)).status,
+    ).toBe(200);
+  });
+
+  it('a caller who reads only their own notes gets the testers as whether they are asked, and refs by kind alone', async () => {
+    const own = await ownBuild('APP', 'masked-1');
+    const send = stepOf('send', own);
+    await t.put(`/api/v1/steps/${send.id}/note`, { text: 'Seen.' }, w.tester);
+    expect(
+      (await t.post(`/api/v1/steps/${send.id}/replies`, { text: 'Thank you.' }, w.owner)).status,
+    ).toBe(201);
+    const asTester = buildViewSchema.parse(
+      await (await t.get(`/api/v1/builds/${own.build.id}`, w.tester)).json(),
+    );
+    expect(asTester.build.testers).toEqual([w.ids.tester]);
+    for (const ref of [
+      asTester.build.createdBy,
+      asTester.build.updatedBy,
+      asTester.build.postedBy,
+    ]) {
+      expect(ref).toEqual({ kind: 'user' });
+    }
+    const reply = asTester.features[0]!.steps.find((entry) => entry.step.id === send.id)!
+      .replies[0]!;
+    expect(reply.by).toEqual({ kind: 'user' });
+    expect(JSON.stringify(asTester)).not.toContain(w.ids.owner);
+    // Not asked: the list is empty.
+    await t.put(`/api/v1/builds/${own.build.id}/testers`, { testers: [w.ids.member] }, w.owner);
+    const notAsked = buildViewSchema.parse(
+      await (await t.get(`/api/v1/builds/${own.build.id}`, w.tester)).json(),
+    );
+    expect(notAsked.build.testers).toEqual([]);
+    expect(JSON.stringify(notAsked)).not.toContain(w.ids.member);
+    // The list of builds is the same.
+    const list = (await (
+      await t.get('/api/v1/workspaces/acme/projects/APP/builds', w.tester)
+    ).json()) as { items: { id: string; testers: string[]; postedBy: unknown }[] };
+    const listed = list.items.find((item) => item.id === own.build.id)!;
+    expect(listed.testers).toEqual([]);
+    expect(listed.postedBy).toEqual({ kind: 'user' });
+    expect(JSON.stringify(list)).not.toContain(w.ids.owner);
+    // A Member reads every ref and every tester.
+    const asMember = buildViewSchema.parse(
+      await (await t.get(`/api/v1/builds/${own.build.id}`, w.member)).json(),
+    );
+    expect(asMember.build.testers).toEqual([w.ids.member]);
+    expect(asMember.build.postedBy).toEqual({ kind: 'user', id: w.ids.owner });
+  });
+
+  it('a Tester’s stream carries a change of testers without who made it, and no feedback.read', async () => {
+    const own = await ownBuild('APP', 'stream-1');
+    const stream = await openStream(t, 'acme', w.tester);
+    try {
+      await t.put(`/api/v1/builds/${own.build.id}/testers`, { testers: [w.ids.owner] }, w.owner);
+      const changed = JSON.parse((await stream.nextMessage()).data!) as {
+        type: string;
+        actor: Record<string, unknown>;
+      };
+      expect(changed.type).toBe('build.testers_changed');
+      expect(changed.actor).toEqual({ kind: 'user' });
+      await t.put(`/api/v1/steps/${stepOf('open', own).id}/note`, { text: 'A.' }, w.owner);
+      expect(
+        (await t.post(`/api/v1/builds/${own.build.id}/feedback/read`, {}, w.owner)).status,
+      ).toBe(200);
+      // The next message the Tester gets is the archive, not the read.
+      await t.post(`/api/v1/builds/${own.build.id}/archive`, {}, w.owner);
+      const next = JSON.parse((await stream.nextMessage()).data!) as { type: string };
+      expect(next.type).toBe('build.archived');
+    } finally {
+      await stream.close();
+    }
+  });
+
+  it('the list of builds gives the archived ones too with ?archived=true, to a Tester as well', async () => {
+    const own = await ownBuild('APP', 'gone-1');
+    expect((await t.post(`/api/v1/builds/${own.build.id}/archive`, {}, w.owner)).status).toBe(200);
+    const keys = async (query: string, as: World['owner']) =>
+      (
+        (await (await t.get(`/api/v1/workspaces/acme/projects/APP/builds${query}`, as)).json()) as {
+          items: { key: string; archivedAt: string | null }[];
+        }
+      ).items.map((item) => item.key);
+    expect(await keys('', w.member)).not.toContain('gone-1');
+    expect(await keys('?archived=true', w.member)).toContain('gone-1');
+    expect(await keys('?archived=true', w.tester)).toContain('gone-1');
+  });
 });

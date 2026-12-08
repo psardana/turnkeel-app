@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { buildBody } from './support/testing.ts';
 import { linkFromMail } from './support/mail.ts';

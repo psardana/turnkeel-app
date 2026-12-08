@@ -256,6 +256,11 @@ function holdersOf(view: BuildView, item: StepEntry): Ref[] {
   return Array.isArray(turn.holder) ? turn.holder : 'can' in turn.holder ? [] : [turn.holder];
 }
 
+/** Whether a step waits on the viewer, by the turn rule for a step. */
+function waitsOn(view: BuildView, item: StepEntry, viewer: Ref): boolean {
+  return holdersOf(view, item).some((ref) => ref.kind === viewer.kind && same(ref.id, viewer.id));
+}
+
 /**
  * Everyone a build's steps wait on now, each once, in the order of the steps: what the
  * pane of Your turn says the turn is "Now with" after the viewer acted.

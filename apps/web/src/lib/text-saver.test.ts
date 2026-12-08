@@ -283,6 +283,47 @@ describe('the save rule', () => {
     );
     expect(classifyFailure(new TypeError('offline'))).toBe('retry');
   });
+
+  it('a 401 pauses and keeps the text; only 403, 404, 422 and a 409 other than a stale rev refuse for good', () => {
+    const failure = (status: number, code: ApiError['code']) =>
+      classifyFailure(new ApiError({ status, code, message: '' }));
+    expect(failure(401, 'unauthorized')).toBe('paused');
+    expect(failure(403, 'forbidden')).toBe('refused');
+    expect(failure(404, 'not_found')).toBe('refused');
+    expect(failure(409, 'step_removed')).toBe('refused');
+    expect(failure(409, 'project_archived')).toBe('refused');
+    expect(failure(422, 'unprocessable')).toBe('refused');
+    expect(failure(409, 'rev_mismatch')).toBe('conflict');
+    // Anything else may pass: the text stays on the device and is tried again.
+    expect(failure(400, 'bad_request')).toBe('retry');
+    expect(failure(413, 'payload_too_large')).toBe('retry');
+    expect(failure(429, 'too_many_requests')).toBe('retry');
+  });
+
+  it('a save answered 401 keeps the device copy, says to sign in again, and saves once the person has', async () => {
+    const save = vi
+      .fn<(text: string, rev: number) => Promise<CardView>>()
+      .mockRejectedValueOnce(
+        new ApiError({ status: 401, code: 'unauthorized', message: 'Sign in first.' }),
+      )
+      .mockRejectedValueOnce(
+        new ApiError({ status: 401, code: 'unauthorized', message: 'Sign in first.' }),
+      )
+      .mockResolvedValue(viewOf(tileOf({ title: 'Mine', rev: 4 })));
+    const { saver, shown, tick, timers } = saverWith(save);
+    saver.type('Mine');
+    await tick();
+    expect(shown.state).toEqual({ kind: 'paused' });
+    expect(saver.dirty).toBe(true);
+    expect(loadDraft(CARD.id, 'title')?.text).toBe('Mine');
+    expect(timers).toHaveLength(1);
+    await tick();
+    expect(shown.state).toEqual({ kind: 'paused' });
+    // Signed in again: the next try is saved and the device copy forgotten.
+    await tick();
+    expect(shown.state.kind).toBe('saved');
+    expect(loadDraft(CARD.id, 'title')).toBeNull();
+  });
 });
 
 describe('the save rule for a note on a step', () => {

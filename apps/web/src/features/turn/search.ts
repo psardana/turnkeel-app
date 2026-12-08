@@ -76,6 +76,36 @@ export function parseItem(value: string): ItemRef | null {
 
 export const itemValue = (item: ItemRef) => `${item.kind}:${item.id}`;
 
+/** The kinds whose key is unique only in its project. */
+const keyedInProject = new Set<TurnKind>(['steps', 'asset', 'gate', 'listing', 'epic']);
+
+/**
+ * How a line is written in the URL: its kind and its item's key, or its
+ * id. With no project chosen, a key that is unique only in its project carries the
+ * project's key first (`steps:APP/<build key>`). A Steps line stands for a build and one
+ * holder, and a build can have a line for each holder, so it names the holder too:
+ * `steps:<build key>@<holder id>`.
+ */
+export function lineItemValue(line: TurnLine, projectKey: string | null): string {
+  const key = line.ref.key ?? line.ref.id;
+  const scoped =
+    projectKey !== null && line.projectId !== null && keyedInProject.has(line.kind)
+      ? `${projectKey}/${key}`
+      : key;
+  const holder = line.turn.holder;
+  const by =
+    line.kind === 'steps' && holder !== null && !Array.isArray(holder) && 'id' in holder
+      ? `@${holder.id.toLowerCase()}`
+      : '';
+  return `${line.kind}:${scoped}${by}`;
+}
+
+/** The build a Steps item names, without the holder: `APP/tf-46@<id>` gives `APP/tf-46`. */
+export function stepsBuildOf(id: string): string {
+  const at = id.indexOf('@');
+  return at === -1 ? id : id.slice(0, at);
+}
+
 /**
  * The one line an item of the URL opens, by its index in `lines`, or -1. A Steps item
  * that names no holder, as a link from elsewhere does, opens the first line of that

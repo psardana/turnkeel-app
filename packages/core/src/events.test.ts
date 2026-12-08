@@ -1,5 +1,12 @@
 import { eventTypesByArea, type ProjectRole, type WorkspaceRole } from '@turnkeel/protocol';
 import { describe, expect, it } from 'vitest';
+import {
+  canReadEvent,
+  personPrincipal,
+  streamShowsActor,
+  systemPrincipal,
+  type AgentPrincipal,
+} from './index.js';
 
 const ws = '11111111-1111-4111-8111-111111111111';
 const p1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -211,6 +218,41 @@ describe('the assistant’s events', () => {
     expect(canReadEvent(person(null, { [p1]: 'member' }), changed).allowed).toBe(true);
     expect(canReadEvent(person(null, { [p1]: 'tester' }), changed).allowed).toBe(false);
     expect(canReadEvent(agent, changed).allowed).toBe(false);
+  });
+});
+
+describe('a Tester learns what changed on a build, not who changed it', () => {
+  const other = '44444444-4444-4444-8444-444444444444';
+  const tester = person(null, { [p1]: 'tester' });
+  const member = person('member');
+  const event = (
+    type: 'build.testers_changed' | 'feedback.read' | 'step.noted',
+    actor: string,
+  ) => ({
+    workspaceId: ws,
+    projectId: p1,
+    type,
+    subject: { type: 'build' },
+    actor: { kind: 'user', id: actor },
+  });
+
+  it('feedback.read reaches whoever reads every note, and not a Tester', () => {
+    expect(canReadEvent(tester, event('feedback.read', other)).allowed).toBe(false);
+    expect(canReadEvent(member, event('feedback.read', other)).allowed).toBe(true);
+  });
+
+  it('a Testing message names its actor to a Tester only when it was them', () => {
+    expect(canReadEvent(tester, event('build.testers_changed', other)).allowed).toBe(true);
+    expect(streamShowsActor(tester, event('build.testers_changed', other))).toBe(false);
+    expect(streamShowsActor(tester, event('step.noted', userId))).toBe(true);
+    expect(streamShowsActor(member, event('build.testers_changed', other))).toBe(true);
+    // Outside Testing nothing changes.
+    expect(
+      streamShowsActor(tester, {
+        ...event('build.testers_changed', other),
+        type: 'project.updated',
+      }),
+    ).toBe(true);
   });
 });
 

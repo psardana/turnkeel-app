@@ -1,4 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { BuildView, PutNoteAnswer, Ref, RefOrKind, StepMark } from '@turnkeel/protocol';
+import { CheckIcon, CircleXIcon, EllipsisIcon, MinusIcon } from 'lucide-react';
 import {
   useCallback,
   useEffect,

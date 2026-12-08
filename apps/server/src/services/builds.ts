@@ -52,6 +52,7 @@ import {
 import { loadDirectory } from './directory.js';
 import { usableFile } from './files.js';
 import { projectOfCall } from './keys.js';
+import { assertLiveProject, openPlace } from './places.js';
 import { Labels } from './present.js';
 import { buildViewForAgent, feedbackForAgent } from './present-items.js';
 
@@ -155,6 +156,60 @@ function maskedRef<K extends string>(
   return 'id' in ref && ref.kind === 'user' && ref.id.toLowerCase() === self.toLowerCase()
     ? { kind: ref.kind, id: ref.id }
     : { kind: ref.kind };
+}
+
+/** A build as such a reader gets it: `testers` says only whether they are asked. */
+function maskedBuild(build: Build, self: string): Build {
+  return {
+    ...build,
+    createdBy: maskedRef(build.createdBy, self),
+    updatedBy: maskedRef(build.updatedBy, self),
+    postedBy: maskedRef(build.postedBy, self),
+    testers: build.testers.filter((id) => id.toLowerCase() === self.toLowerCase()),
+  };
+}
+
+function maskedView(view: BuildView, self: string): BuildView {
+  const mask = (ref: RefOrKind) => maskedRef(ref, self);
+  return {
+    build: maskedBuild(view.build, self),
+    features: view.features.map((entry) => ({
+      ...entry,
+      feature: {
+        ...entry.feature,
+        addedBy: entry.feature.addedBy === null ? null : mask(entry.feature.addedBy),
+      },
+      steps: entry.steps.map((item) => ({
+        ...item,
+        step: {
+          ...item.step,
+          agentRun:
+            item.step.agentRun === null
+              ? null
+              : { ...item.step.agentRun, by: mask(item.step.agentRun.by) },
+        },
+        replies: item.replies.map((reply) => ({ ...reply, by: mask(reply.by) })),
+      })),
+    })),
+  };
+}
+
+/**
+ * Who wrote a note or a mark, as feedback says it: the person, or the agent with the
+ * person whose word it was and the quote (testing:mark).
+ */
+function feedbackHand(row: { userId: string; agentId: string | null; quote: string | null }): {
+  by: Ref;
+  onWordOf: Ref | null;
+  quote: string | null;
+} {
+  return row.agentId === null
+    ? { by: { kind: 'user', id: row.userId }, onWordOf: null, quote: null }
+    : {
+        by: { kind: 'agent', id: row.agentId },
+        onWordOf: { kind: 'user', id: row.userId },
+        quote: row.quote,
+      };
 }
 
 /** Inside a write: the build, unless it is archived. */
