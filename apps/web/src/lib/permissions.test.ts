@@ -2,6 +2,16 @@ import type { Me, ProjectRole, WorkspaceRole } from '@turnkeel/protocol';
 import { describe, expect, it } from 'vitest';
 import { testId } from '@/testing/events';
 import {
+  firstViewOf,
+  headerNavigation,
+  sectionNavigation,
+  shipSections,
+  settingsSections,
+  testerMayOpen,
+  workspaceHome,
+  workspaceMenu,
+} from '@/navigation';
+import {
   abilitiesIn,
   cardAbilities,
   launchAbilities,

@@ -182,6 +182,44 @@ export function abilitiesIn(me: Me, workspaceId: string): WorkspaceAbilities {
   };
 }
 
+/**
+ * What the person may do with the decisions of one project, or with `projectId` null
+ * with the workspace's own (`decision.*` is judged by the project role when the decision
+ * has a project, by the workspace role when it has none).
+ */
+export interface DecisionPermissions {
+  read: boolean;
+  /** Record a decision, and edit one's own while it is proposed. */
+  propose: boolean;
+  /** Every status change, editing any proposed decision, and what it supersedes. */
+  decide: boolean;
+  readPeople: boolean;
+}
+
+/** What the person may do with the builds of one project. */
+export interface TestingAbilities {
+  read: boolean;
+  /** Read every tester's notes and marks; without it, only their own. */
+  readNotes: boolean;
+  /** Write their own notes and marks (`step.note`, `step.mark`). */
+  note: boolean;
+  mark: boolean;
+  reply: boolean;
+  /** Change who is asked to test a build (`build.testers`). */
+  testers: boolean;
+  /** Post a build's steps, and add a scenario to it (`build.post`). */
+  post: boolean;
+  /** Make a card, for Ask an agent to write the steps (`card.create`). */
+  createCards: boolean;
+  archive: boolean;
+  /** Read new feedback and move `agentReadAt`: Mark feedback read (`feedback.read`). */
+  readFeedback: boolean;
+  /** Read the names of people and agents, which the marks of the testers need. */
+  readPeople: boolean;
+  /** Use Summarise feedback, when the assistant is available. */
+  summarise: boolean;
+}
+
 export function testingAbilities(me: Me, workspaceId: string, projectId: string): TestingAbilities {
   const principal = principalOf(me);
   const allowed = (action: Parameters<typeof can>[1]) =>

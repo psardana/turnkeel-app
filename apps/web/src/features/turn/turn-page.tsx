@@ -11,6 +11,17 @@ import {
   type StartPaneId,
 } from '@turnkeel/protocol';
 import { Collapsible } from 'radix-ui';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type Ref as ReactRef,
+} from 'react';
 import { HolderMark, holderName, type Holder } from '@/components/holder-mark';
 import { EmptyState, ErrorState, LoadingRows, useDocumentTitle } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -24,6 +35,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { CardView, projectOfKey } from '@/features/card/card-view';
 import { useSession, useWorkspace } from '@/features/session/session';
 import { SessionRow } from '@/features/agents/session-row';
+import { TestingView } from '@/features/testing/testing-view';
 import { clockOffset, useServerNow } from '@/lib/clock';
 import { cardIdQuery, cardQuery, peopleQuery, turnQuery } from '@/lib/cards';
 import {
@@ -40,6 +52,7 @@ import {
 } from '@/lib/holders';
 import { usePhone, useMediaQuery } from '@/lib/media';
 import { takeViewHeadingFocus, useSheetTitleFocus } from '@/lib/return-focus';
+import { projectsQuery } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
 
@@ -54,6 +67,17 @@ const linesOf = (pages: readonly TurnAnswer[] | undefined) =>
 
 /** How a line is written in the URL: its kind and its item's key, or its id. */
 type ItemOf = (line: TurnLine) => string;
+
+/** How a line is written in the URL, with the project's key when none is chosen. */
+function itemOfLines(projectKeyOf: ((projectId: string) => string | null) | null): ItemOf {
+  return (line) =>
+    lineItemValue(
+      line,
+      projectKeyOf !== null && line.projectId !== null ? projectKeyOf(line.projectId) : null,
+    );
+}
+
+const ItemOfContext = createContext<ItemOf>(itemOfLines(null));
 
 /**
  * Your turn: what waits on the viewer across every tab,
@@ -107,6 +131,11 @@ export function TurnPage() {
 
   const mineLines = linesOf(mine.data?.pages);
   const othersLines = linesOf(others.data?.pages);
+  const lineItem = useMemo(() => {
+    if (project !== null) return itemOfLines(null);
+    const keyById = new Map((projects.data ?? []).map((one) => [one.id, one.key]));
+    return itemOfLines((projectId) => keyById.get(projectId) ?? null);
+  }, [project, projects.data]);
   const item = search.item ? parseItem(search.item) : null;
   const itemKey = item ? itemValue(item) : null;
 
@@ -1108,6 +1137,48 @@ function postDateText(post: {
       ? `${formatDate(post.plannedAt)} ${messages.review.projected}`
       : messages.review.noDate;
   return post.plannedNote ? `${date} ${post.plannedNote}` : date;
+}
+
+/**
+ * Testing's search for a build named by a line: `steps:<build key>`, or with no project
+ * chosen `steps:APP/<build key>`.
+ */
+function buildSearchOf(item: string, project: string | null | undefined) {
+  const named = stepsBuildOf(item);
+  const slash = named.indexOf('/');
+  return slash > 0
+    ? { project: named.slice(0, slash).toUpperCase(), build: named.slice(slash + 1) }
+    : { project: project ?? undefined, build: named };
+}
+
+/**
+ * A Steps line in the pane: Testing for that build, opened on the first
+ * feature that has a step waiting on the viewer. The page finds the build: by its line,
+ * or by the key a link names, archived builds included.
+ */
+function StepsPane({
+  buildId,
+  titleId,
+  titleRef,
+  onArchived,
+}: {
+  buildId: string;
+  titleId: string;
+  titleRef: ReactRef<HTMLHeadingElement> | undefined;
+  onArchived: () => void;
+}) {
+  const [feature, setFeature] = useState<string | null>(null);
+  return (
+    <TestingView
+      buildId={buildId}
+      level="h2"
+      featureKey={feature}
+      onFeature={setFeature}
+      titleId={titleId}
+      titleRef={titleRef}
+      onArchived={onArchived}
+    />
+  );
 }
 
 // --- Waiting on others --------------------------------------------------------------------

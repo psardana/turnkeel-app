@@ -1942,6 +1942,248 @@ export const messages = {
     testersSaved: 'Saved who is asked to test.',
   },
 
+  /** Launch. */
+  launch: {
+    title: 'Launch',
+    what: 'Launch',
+    viewsLabel: 'Launch views',
+    view: (view: 'overview' | 'checklist' | 'byhand' | 'listings') =>
+      ({
+        overview: 'Overview',
+        checklist: 'Checklist',
+        byhand: 'By hand',
+        listings: 'Store listings',
+      })[view],
+    noProjectsTitle: 'No project to launch here',
+    noProjectsBody: 'Launch shows the gates and listings of a project you may read.',
+    // --- Overview ---
+    countdownLabel: 'Launch date',
+    days: (days: number) => (days === 1 ? '1 day' : `${days} days`),
+    today: 'Today',
+    noLaunchDate: 'No launch date',
+    setLaunchDate: 'Set it in the project’s settings',
+    noLaunchDateBody: 'A person who may change the project sets it.',
+    checkLabel: 'Launch check',
+    ready: 'Ready to launch',
+    noGatesYet: 'No gates yet',
+    /** The connector and what it checks; the install only when the connector has several. */
+    run: (connector: string, check: string, install: string | null) =>
+      install === null ? `${connector} ${check}` : `${connector} ${check}, on ${install}`,
+    lastRan: (minutes: number) => `last ran ${agoWords(minutes)}`,
+    neverRan: 'has not run yet',
+    runFailing: 'its last run failed',
+    disabled: 'its connector is turned off',
+    noInstall: (connector: string) => `${connector} is not connected yet`,
+    notConnected: 'not connected yet',
+    nothingOpenTitle: 'Nothing is open.',
+    nothingOpenBody: 'Every gate is passed or not applicable.',
+    // --- Overview's summary, filters and cards ---
+    gatesPassed: (passed: number, total: number) =>
+      `${passed} of ${total} ${total === 1 ? 'gate' : 'gates'} passed`,
+    byArea: 'by area',
+    byAreaLabel: 'Gates passed by area',
+    areaCount: (passed: number, total: number) => `${passed} of ${total}`,
+    areaBar: (area: string, passed: number, total: number) =>
+      `${area}: ${passed} of ${total} passed`,
+    needsNowLabel: 'Needs you now',
+    needsNothing: 'Nothing needs you now.',
+    needsHeld: (count: number) =>
+      count === 1 ? '1 held change to confirm' : `${count} held changes to confirm`,
+    needsOverdue: (count: number) => (count === 1 ? '1 gate overdue' : `${count} gates overdue`),
+    needsListing: (title: string, left: number) =>
+      `${title}: ${left} ${left === 1 ? 'row' : 'rows'} left`,
+    showOnlyThese: 'Show only these',
+    showingNow: 'Showing only what needs you now.',
+    showAllOpen: 'Show all open gates',
+    filtersLabel: 'Show',
+    filter: (show: 'open' | 'mine' | 'others' | 'passed') =>
+      ({
+        open: 'Open',
+        mine: 'Waiting on me',
+        others: 'Waiting on others',
+        passed: 'Passed',
+      })[show],
+    emptyFilter: (show: 'open' | 'mine' | 'others' | 'passed' | 'now') =>
+      ({
+        open: 'Nothing is open.',
+        mine: 'Nothing waits on you.',
+        others: 'Nothing waits on others.',
+        passed: 'No gate is passed yet.',
+        now: 'Nothing needs you now.',
+      })[show],
+    groupBy: 'Group by',
+    groupOption: (group: 'area' | 'holder' | 'due') =>
+      ({ area: 'Area', holder: 'Who it waits on', due: 'Due date' })[group],
+    dueBucket: (bucket: 'overdue' | 'week' | 'later' | 'none') =>
+      ({
+        overdue: 'Overdue',
+        week: 'Due in the next 7 days',
+        later: 'Due later',
+        none: 'No due date',
+      })[bucket],
+    cardsLabel: 'Gates',
+    cardCounts: (open: number, overdue: number) =>
+      overdue > 0 ? `${open} open · ${overdue} overdue` : `${open} open`,
+    passedFold: (count: number, shown: boolean) => `${count} passed · ${shown ? 'hide' : 'show'}`,
+    overdueDue: (date: string) => `Overdue, due ${date}`,
+    confirmLabel: (title: string) => `Confirm the change to ${title}`,
+    // --- A gate ---
+    gateWhat: 'The gate',
+    pass: (pass: GatePassValue) => passNames[pass],
+    passShort: (pass: GatePassValue) => passByNames[pass],
+    due: (date: string) => `Due ${date}`,
+    byHand: 'By hand',
+    waitsOn: 'Waits on',
+    waitingConfirm: 'A change from the repository waits to be confirmed',
+    heldLabel: 'Change waiting to be confirmed',
+    heldPass: (pass: GatePassValue) => `After this change, ${lowerFirst(passNames[pass])}.`,
+    heldRemove: 'The gate is no longer in its file, so confirming removes it.',
+    heldCheck: (check: GateCheck | null) => {
+      if (check === null) return 'It would have no check.';
+      const params = Object.entries(check.params).map(([name, value]) => `${name} ${value}`);
+      return `Its check would become: ${[
+        `${check.connector}.${check.name}`,
+        ...(check.install === null ? [] : [`on the install ${check.install}`]),
+        ...params,
+      ].join(', ')}.`;
+    },
+    heldShort: (pass: GatePassValue | undefined, remove: boolean) =>
+      remove
+        ? 'it would remove this gate'
+        : pass
+          ? `${lowerFirst(heldPassNames[pass])} would pass it`
+          : 'its check would change',
+    confirm: 'Confirm',
+    confirmed: 'Confirmed. The change from the repository is applied.',
+    changedSincePassed: 'Changed since it was passed',
+    state: (state: GateState) => gateStateNames[state],
+    stateLabel: 'State',
+    stateSet: (state: GateState) => `Set to ${gateStateNames[state]}.`,
+    // --- gates:pass: an agent on a person's word ---
+    /** "Passed by builder on Dana's word": both are named, never the person alone. */
+    stateOnWord: (state: GateState, agent: string, person: string) =>
+      `${gateStateNames[state]} by ${agent} on ${possessive(person)} word`,
+    rowOnWord: (agent: string, person: string) =>
+      `Ticked by ${agent} on ${possessive(person)} word`,
+    /** The agent typed the quote, so it is the agent's quote, not the person's words. */
+    quotedBy: (agent: string) => `As quoted by ${agent}`,
+    quoted: (words: string) => `“${words}”`,
+    anAgent: 'an agent',
+    checkOnly:
+      'Only its connector check sets the state of this gate. Add evidence, or edit the file.',
+    where: 'Where',
+    link: 'Open where to do it',
+    evidence: 'Evidence',
+    noEvidence: 'No evidence yet.',
+    evidenceField: 'New evidence',
+    addEvidence: 'Add evidence',
+    evidenceAdded: 'Evidence added.',
+    evidenceResult: (result: 'pass' | 'fail') => (result === 'pass' ? 'Passed' : 'Failed'),
+    evidenceFile: 'File',
+    sourceFile: 'Source file',
+    sourceFileLink: (path: string) => `${path}, in the repository`,
+    editTheFile: 'To change this gate, edit its file and run turnkeel sync.',
+    demoFiles:
+      'These gates come from files bundled with Turnkeel for the demo. A gate made or edited here waits for a repository, which the demo does not have. To try the whole workflow, run turnkeel init --template app-launch in a repository of your own and sync it into a new project.',
+    editTheFileOrApp:
+      'To change this gate, edit it here or in its file. The change follows once turnkeel sync runs.',
+    // --- A gate made in the app ---
+    newGate: 'New gate',
+    edit: 'Edit',
+    editLabel: (title: string) => `Edit ${title}`,
+    formNew: 'New gate',
+    formEdit: 'Edit gate',
+    formHint:
+      'Turnkeel writes this into the gate file in the repository the next time turnkeel sync runs there. Until then the gate stays as it is.',
+    formWhat: 'The gate as its file says it',
+    fieldTitle: 'Title',
+    fieldArea: 'Area',
+    fieldAreaHint: 'Gates of one area share a file.',
+    fieldAreaFixed: 'A gate stays in its area’s file. To move it, edit the files.',
+    fieldWaitsOn: 'Waits on',
+    fieldWaitsOnHint: '@handle, @owner, agent:name, or a party such as Apple.',
+    fieldPass: 'Who passes it',
+    passOption: (pass: GatePassValue) =>
+      ({ human: 'A person', agent: 'An agent’s report', check: 'A connector’s check' })[pass],
+    fieldCheck: 'Check',
+    fieldCheckHint: 'connector.check-name, such as app-store-connect.review-status.',
+    fieldDue: 'Due',
+    fieldByHand: 'Done by hand',
+    fieldBody: 'What done means',
+    save: 'Save',
+    saved: 'Saved. It waits for the repository.',
+    waitingLabel: 'Waiting for the repository',
+    waitingIntro:
+      'Run turnkeel sync in the repository to write these files there. The gates change once a sync brings them.',
+    waitingMade: 'new',
+    waitingEdited: 'edited',
+    waitingBy: (who: string) => `By ${who}`,
+    waitingStale:
+      'The file changed in the repository since this was made, so turnkeel sync will not overwrite it. Withdraw this and make the change again.',
+    waitingHeld: (title: string) =>
+      `When it arrives, the change to how ${title} passes waits for a person to confirm it.`,
+    fileText: (path: string) => `The text of ${path}`,
+    copyFile: 'Copy the file',
+    withdraw: 'Withdraw',
+    withdrawn: 'Withdrawn. turnkeel sync will not write it.',
+    waitingOnGate: 'A change made in the app waits for the repository.',
+    history: 'History',
+    noHistory: 'Nothing has happened to it yet.',
+    historyWhat: 'The history',
+    gateNotFound: 'There is no gate by that key here.',
+    // --- Checklist ---
+    emptyGatesTitle: 'No gates yet',
+    emptyGatesBody:
+      'A gate shows here once a file in .turnkeel/gates/ of the project’s repository is synced with turnkeel sync.',
+    area: (area: string, count: number) => `${area}, ${count} ${count === 1 ? 'gate' : 'gates'}`,
+    place: (index: number, total: number) => `${index} of ${total}`,
+    // --- By hand ---
+    group: (group: ByHandGroup) => byHandGroupNames[group],
+    done: 'Done',
+    doneLabel: (title: string) => `Done: ${title}`,
+    doneToast: (title: string) => `Done: ${title}.`,
+    undo: 'Undo',
+    undone: 'Put back as it was.',
+    listingLeft: (title: string, left: number) => `${title}: ${left} left`,
+    byHandEmptyTitle: 'Nothing to do by hand right now.',
+    byHandEmptyBody:
+      'Work only a person can do outside Turnkeel shows here: cards and gates marked By hand, store listings with rows left, and approved posts to post by hand.',
+    waitingOnBlocker: (key: string) => `Blocked by ${key}`,
+    byHandGroupEmpty: 'Nothing here.',
+    // --- Listings ---
+    nothingUploads:
+      'Turnkeel uploads and submits nothing to the stores. Copy each text into the store.',
+    store: (store: ListingStore) => storeNames[store],
+    allStores: 'All',
+    storeSwitch: 'Store',
+    copy: 'Copy',
+    copyLabel: (label: string) => `Copy ${label}`,
+    copied: 'Copied',
+    copyFailed: 'The text could not be put on the clipboard. Select it and copy it by hand.',
+    count: (count: number, limit: number) => `${count} / ${limit}`,
+    countOnly: (count: number) => `${count} ${count === 1 ? 'character' : 'characters'}`,
+    over: (count: number) => `${count} over`,
+    countLabel: (count: number, limit: number) =>
+      count > limit
+        ? `${count} characters, ${count - limit} over the limit of ${limit}`
+        : `${count} of ${limit} characters`,
+    rowDo: 'Do',
+    rowWhen: 'When',
+    rowLink: 'Open',
+    download: 'Download',
+    notUploaded: (path: string) => `${path} was not uploaded. turnkeel sync uploads it.`,
+    tickLabel: (label: string) => `${label} done`,
+    rowsLeft: (left: number, total: number) =>
+      left === 0 ? `All ${total} done` : `${left} of ${total} left`,
+    noValue: 'Nothing to paste.',
+    emptyListingsTitle: 'No listings yet',
+    emptyListingsBody:
+      'A listing shows here once a file in .turnkeel/listings/ of the project’s repository is synced with turnkeel sync.',
+    listingNotFound: 'There is no listing by that key here.',
+    listingsWhat: 'The listings',
+    tickFailed: 'The tick was not saved.',
+  },
+
   tokens: {
     title: 'Agents and tokens',
     intro:
