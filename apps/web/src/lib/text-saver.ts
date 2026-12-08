@@ -36,6 +36,12 @@ export interface StoredText {
   rev: number;
 }
 
+/** The text someone else saved meanwhile, from a 409 `rev_mismatch`: who, when and at which rev. */
+export interface TheirText extends StoredText {
+  by: PrincipalRef;
+  at: string;
+}
+
 export interface SaverOptions {
   /** What the draft is kept for on the device, such as `card.<id>.title` or `note.<step id>`. */
   target: string;
