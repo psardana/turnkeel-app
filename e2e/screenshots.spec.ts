@@ -2,7 +2,9 @@ import { generateKeyPairSync } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './support/fixtures.ts';
+import { startStubProvider, type StubProvider } from '../apps/server/src/testing/stub-provider.ts';
 import { callFrom, seed } from './support/cards.ts';
+import { seedBuild } from './support/testing.ts';
 import { linkFromMail } from './support/mail.ts';
 import { composeIsUp, startSignInServer } from './support/servers.ts';
 
@@ -316,6 +318,251 @@ for (const theme of themes) {
 }
 
 let stub: StubProvider;
+test.describe('Testing', () => {
+  test.beforeAll(async () => {
+    stub = await startStubProvider();
+  });
+  test.afterAll(async () => {
+    await stub.stop();
+  });
+
+  for (const theme of themes) {
+    test(`Testing, its dialogs, Summarise feedback and the Steps line in ${theme}`, async ({
+      page,
+      enter,
+    }, testInfo) => {
+      const project = testInfo.project.name;
+      await useTheme(page, theme);
+      await enter(page);
+      await expect(page.getByRole('heading', { name: 'Your turn', level: 1 })).toBeVisible();
+      const seeded = await seedBuild(page);
+      const key = seeded.project.key;
+      const call = callFrom(page);
+      await seeded.agentCall(
+        'POST',
+        `/workspaces/my-workspace/projects/${key}/builds/tf-46/replies`,
+        {
+          feature: 'share',
+          step: 'send',
+          text: 'The mail goes out through the share extension now.',
+        },
+      );
+
+      // The tab, with a note saved, a tick, and the reply New.
+      await page.goto(`/w/my-workspace/ship/testing?project=${key}`);
+      await expect(page.getByRole('heading', { name: 'Testing', level: 1 })).toBeVisible();
+      await page.getByRole('checkbox', { name: 'Step 1' }).click();
+      await page
+        .getByRole('textbox', { name: 'Your note, step 1' })
+        .fill('The sheet opened, then closed by itself after a second.');
+      await expect(page.getByText(/Saved \d\d:\d\d/)).toBeVisible();
+      await shot(page, project, theme, 'testing');
+
+      // The build switcher, the overflow menu, the testers and the archive confirm.
+      await page.getByRole('button', { name: 'Build tf-46, choose another' }).click();
+      await shot(page, project, theme, 'testing-builds-menu', { open: true });
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'More for build tf-46' }).click();
+      await page.getByRole('menuitem', { name: 'Testers…' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await shot(page, project, theme, 'testing-testers', { open: true });
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'More for build tf-46' }).click();
+      await page.getByRole('menuitem', { name: 'Archive' }).click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await shot(page, project, theme, 'testing-archive', { open: true });
+      await page.keyboard.press('Escape');
+
+      // A note changed in another tab: both texts.
+      await page.route('**/api/v1/steps/*/note', async (route) => {
+        await call('PUT', `/steps/${await stepIdOf(page, seeded.build.id, 'send')}/note`, {
+          text: 'From the other tab: the mail never came.',
+        });
+        await route.continue();
+      });
+      await page.getByRole('textbox', { name: 'Your note, step 2' }).fill('It arrived.');
+      await expect(page.getByRole('group', { name: 'Your note as saved elsewhere' })).toBeVisible();
+      await page.unroute('**/api/v1/steps/*/note');
+      await shot(page, project, theme, 'testing-conflict');
+      // From 640 to 1023 px: one column, with the head, the strip and the steps on one
+      // left edge, and the two texts as wide as the note.
+      if (project === 'desktop') {
+        await page.setViewportSize({ width: 800, height: 900 });
+        await expect(page.getByRole('group', { name: 'Features' })).toBeVisible();
+        await shot(page, project, theme, 'testing-800');
+        await page.setViewportSize({ width: 1280, height: 800 });
+      }
+      await page.getByRole('button', { name: 'Keep this one' }).click();
+
+      // Summarise feedback, against the stub.
+      await call('PUT', '/workspaces/my-workspace/assistant/settings', {
+        source: 'own',
+        provider: 'openai-compatible',
+        baseUrl: stub.openAiUrl,
+        model: 'stub-small',
+        on: true,
+      });
+      await page.reload();
+      stub.next({
+        kind: 'answer',
+        pieces: [
+          'Share a note: Person A saw the sheet close by itself after a second. ',
+          'The mail step has a reply from Agent A and no note yet.\n\nExport as PDF: nobody reported on it.',
+        ],
+      });
+      await page.getByRole('button', { name: 'Summarise feedback' }).click();
+      await expect(page.getByText('Export as PDF: nobody reported on it.')).toBeVisible();
+      await shot(page, project, theme, 'testing-summarise');
+      await page.locator('[data-suggestion]').getByRole('button', { name: 'Discard' }).click();
+
+      // The Steps line of Your turn, and its pane or sheet.
+      await page.goto(`/w/my-workspace/turn?project=${key}`);
+      await expect(page.getByRole('link', { name: /to test in build/ })).toBeVisible();
+      await shot(page, project, theme, 'turn-steps');
+      await page.getByRole('link', { name: /to test in build/ }).click();
+      await expect(
+        page.getByRole('heading', { name: /Share sheet build/, level: 2 }),
+      ).toBeVisible();
+      await shot(page, project, theme, 'turn-steps-pane', { open: project === 'phone' });
+    });
+  }
+});
+
+for (const theme of themes) {
+  test(`Launch, its views, the Gate and Listing lines and Connectors in ${theme}`, async ({
+    page,
+    enter,
+  }, testInfo) => {
+    const project = testInfo.project.name;
+    const phone = project === 'phone';
+    await useTheme(page, theme);
+    await enter(page);
+    await expect(page.getByRole('heading', { name: 'Your turn', level: 1 })).toBeVisible();
+    const seeded = await seedLaunch(page);
+    const key = seeded.project.key;
+
+    // Overview, and on a wide screen the gate with its held change in the pane.
+    await page.goto(`/w/my-workspace/ship/launch?project=${key}`);
+    await expect(page.locator('[data-launch-check]')).toHaveText('0 of 4 gates passed');
+    await shot(page, project, theme, 'launch-overview');
+    await page.goto(`/w/my-workspace/ship/launch?project=${key}&gate=screens`);
+    await expect(
+      page.getByRole('heading', { name: 'Screenshots uploaded for every locale', level: 2 }),
+    ).toBeVisible();
+    await shot(page, project, theme, 'launch-gate-held');
+
+    // Checklist, with a gate only its check sets open.
+    await page.goto(`/w/my-workspace/ship/launch?project=${key}&view=checklist&gate=asc-review`);
+    await expect(page.getByText('Only its connector check sets the state')).toBeVisible();
+    await shot(page, project, theme, 'launch-checklist');
+    if (phone) {
+      await page.goto(`/w/my-workspace/ship/launch?project=${key}&view=checklist`);
+      await expect(page.locator('[data-gate-line="screens"]')).toBeVisible();
+      await shot(page, project, theme, 'launch-checklist-list');
+    }
+
+    // By hand, with the toast that offers Undo.
+    await page.goto(`/w/my-workspace/ship/launch?project=${key}&view=byhand`);
+    await expect(page.getByRole('region', { name: 'Do now' })).toBeVisible();
+    await shot(page, project, theme, 'launch-byhand');
+    await page.getByRole('button', { name: 'Done: Fill in the privacy form by hand' }).click();
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await shot(page, project, theme, 'launch-byhand-undo', { open: true });
+    await page.getByRole('button', { name: 'Undo' }).click();
+
+    // Listings.
+    await page.goto(`/w/my-workspace/ship/listings?project=${key}`);
+    await expect(page.locator('[data-row="name"]')).toContainText('17 over');
+    await shot(page, project, theme, 'launch-listings');
+
+    // The Gate and Listing lines of Your turn, and a gate in the pane or sheet.
+    await page.goto(`/w/my-workspace/turn?project=${key}`);
+    await expect(page.locator('[data-item="gate:screens"]')).toBeVisible();
+    await shot(page, project, theme, 'turn-launch');
+    await page.locator('[data-item="gate:screens"]').click();
+    await expect(
+      page.getByRole('heading', { name: 'Screenshots uploaded for every locale', level: 2 }),
+    ).toBeVisible();
+    await shot(page, project, theme, 'turn-gate-pane', { open: phone });
+    await page.goto(`/w/my-workspace/turn?project=${key}&item=listing%3Achrome-web-store`);
+    await expect(page.getByRole('heading', { name: 'Chrome Web Store', level: 2 })).toBeVisible();
+    await shot(page, project, theme, 'turn-listing-pane', { open: phone });
+
+    // Connectors, and Add.
+    await page.goto('/w/my-workspace/settings/connectors');
+    await expect(page.getByRole('heading', { name: 'Connectors', level: 1 })).toBeVisible();
+    await shot(page, project, theme, 'connectors');
+    await page.getByRole('button', { name: 'Add' }).click();
+    await expect(page.getByRole('dialog', { name: 'Add a connector' })).toBeVisible();
+    await shot(page, project, theme, 'connectors-add', { open: true });
+    await page.keyboard.press('Escape');
+
+    // Installs in their states. No request reaches Apple: this server's connectors answer
+    // from fixtures, which refuse the key with a 401 (apps/server/src/testing/fixture-connectors.ts).
+    // `main` runs the check of asc-review and keeps its error; `old` is disabled; `hooks`
+    // takes webhooks and shows the address to give the vendor.
+    const call = callFrom(page);
+    const pem = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString();
+    const ascSecrets = {
+      issuerId: 'issuer-made-up-for-the-test',
+      keyId: 'KEYMADEUP1',
+      privateKey: pem,
+    };
+    const add = (body: Record<string, unknown>) =>
+      call('POST', '/workspaces/my-workspace/connectors', {
+        settings: {},
+        secrets: {},
+        ...body,
+      }) as Promise<{ id: string }>;
+    await add({
+      connector: 'app-store-connect',
+      name: 'main',
+      project: seeded.project.key,
+      settings: { appId: '1234567890' },
+      secrets: ascSecrets,
+    });
+    const old = await add({
+      connector: 'app-store-connect',
+      name: 'old',
+      project: null,
+      settings: { appId: '1234567890' },
+      secrets: ascSecrets,
+    });
+    await call('PATCH', `/connector-installs/${old.id}`, { disabled: true });
+    await add({
+      connector: 'test-webhook',
+      name: 'hooks',
+      project: null,
+      secrets: { signingSecret: 'a-secret-made-up-for-the-test' },
+    });
+    await page.reload();
+    const main = page.locator('[data-install="main"]');
+    await main.getByRole('button', { name: 'Run now' }).click();
+    await expect(main.getByRole('status')).toHaveText(
+      'Ran, with an error. It is shown under the install.',
+    );
+    await expect(main).toContainText(
+      'The check of asc-review failed: App Store Connect answered with HTTP 401.',
+    );
+    await expect(page.locator('[data-install="old"]')).toContainText('Disabled');
+    await expect(page.locator('[data-install="hooks"]')).toContainText('/webhooks/');
+    await shot(page, project, theme, 'connectors-installs');
+    await main.getByRole('button', { name: 'Edit' }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit main' })).toBeVisible();
+    await shot(page, project, theme, 'connectors-edit', { open: true });
+  });
+}
+
+/** The id of a step of a build, by its key, read through the API. */
+async function stepIdOf(page: Page, buildId: string, key: string): Promise<string> {
+  const view = (await callFrom(page)('GET', `/builds/${buildId}`)) as {
+    features: { steps: { step: { id: string; key: string } }[] }[];
+  };
+  return view.features.flatMap((feature) => feature.steps).find((entry) => entry.step.key === key)!
+    .step.id;
+}
 
 plain.describe('with sign-in', () => {
   plain(

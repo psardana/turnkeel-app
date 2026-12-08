@@ -62,6 +62,42 @@ const boardView: ViewItem = {
 };
 
 /**
+ * The sections of Ship, in their order: build, test, release is one
+ * journey. Launch holds the gates, the launch date and the work by hand; the store
+ * listings, which were a view of Launch, are a section of their own.
+ */
+export const shipSections: readonly ViewItem[] = [
+  {
+    id: 'launch',
+    label: nav.launch,
+    to: '/w/$ws/ship/launch',
+    visible: (abilities) => abilities.readSomeGates,
+    icon: RocketIcon,
+  },
+  {
+    id: 'testing',
+    label: nav.testing,
+    to: '/w/$ws/ship/testing',
+    visible: (abilities) => abilities.readSomeBuilds,
+    icon: FlaskConicalIcon,
+  },
+  {
+    id: 'releases',
+    label: nav.releases,
+    to: '/w/$ws/ship/releases',
+    visible: (abilities) => abilities.readSomeReleases,
+    icon: PackageIcon,
+  },
+  {
+    id: 'listings',
+    label: nav.storeListings,
+    to: '/w/$ws/ship/listings',
+    visible: (abilities) => abilities.readSomeGates,
+    icon: StoreIcon,
+  },
+];
+
+/**
  * The pages of Reference, which is no tab: the workspace menu opens it, and its own page
  * lists the three.
  */
@@ -171,6 +207,9 @@ export function testerMayOpen(pathname: string, slug: string): boolean {
   if (!pathname.toLowerCase().startsWith(base)) return false;
   return ['', '/turn', '/ship', '/ship/testing', '/testing'].includes(rest);
 }
+
+/** The two groups of Settings: the workspace's, and the person's own. */
+export type SettingsGroup = 'workspace' | 'yours';
 
 /**
  * The sections of Settings, in their order. Each is its own page

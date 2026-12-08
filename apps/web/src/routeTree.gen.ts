@@ -74,6 +74,11 @@ const AppWWsSettingsRoute = AppWWsSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AppWWsRoute,
 } as any)
+const AppWWsTestingRoute = AppWWsTestingRouteImport.update({
+  id: '/testing',
+  path: '/testing',
+  getParentRoute: () => AppWWsRoute,
+} as any)
 const AppWWsTurnRoute = AppWWsTurnRouteImport.update({
   id: '/turn',
   path: '/turn',
