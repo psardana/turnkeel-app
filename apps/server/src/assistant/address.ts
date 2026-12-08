@@ -117,6 +117,8 @@ export const metadataRanges = [
   'fd00:ec2::/32',
   'fd20:ce::254/128',
 ] as const;
+const v4Metadata = metadataRanges.filter((range) => !range.includes(':')).map((range) => v4(range));
+const v6Metadata = metadataRanges.filter((range) => range.includes(':')).map((range) => v6(range));
 
 const v4Loopback = v4('127.0.0.0/8');
 const v4Local = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10'].map(v4);
@@ -141,6 +143,7 @@ const v6Loopback = v6('::1/128');
 const v6Local = [v6('fc00::/7')];
 /** Judged by the IPv4 address they carry: IPv4-mapped and the well-known NAT64 prefix. */
 const v6Mapped = v6('::ffff:0:0/96');
+const v6Nat64 = v6('64:ff9b::/96');
 /** Global unicast. Anything outside it that is not local is `never`. */
 const v6Global = v6('2000::/3');
 /** IPv6 ranges of the special-purpose registry inside global unicast (Teredo and 6to4 among them). */

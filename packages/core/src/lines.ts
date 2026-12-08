@@ -43,6 +43,7 @@ import {
   type StepForTurn,
 } from './items.js';
 import type { Action } from './actions.js';
+import { newForPerson, readableReplies } from './new-labels.js';
 
 /** What a Card line needs of a card, besides what its turn needs (the table of lines). */
 export interface CardForLine extends CardForTurn {

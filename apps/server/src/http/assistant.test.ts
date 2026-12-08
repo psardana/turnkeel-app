@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import https from 'node:https';
+import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,6 +45,37 @@ describe.each(testEngines)('the assistant settings on %s, in local mode', (engin
   let owner: Session;
   /** What the test resolver answers for a name, which stands for DNS. */
   const names = new Map<string, string[]>();
+  let made = 0;
+  /**
+   * A workspace of its own, with a project `key`, for each test, so that no test depends
+   * on what another one saved or in which order they run.
+   */
+  const fresh = async (): Promise<string> => {
+    made += 1;
+    const slug = `local-${made}-${Math.random().toString(36).slice(2, 8)}`;
+    expect(
+      (await t.post('/api/v1/workspaces', { name: slug, slug, handle: 'owner' }, owner)).status,
+    ).toBe(201);
+    expect(
+      (
+        await t.post(
+          `/api/v1/workspaces/${slug}/projects`,
+          { name: 'Key', key: 'KEY', slug: 'key' },
+          owner,
+        )
+      ).status,
+    ).toBe(201);
+    return slug;
+  };
+  /** The workspace's own provider: the stub, with no key, turned on. */
+  const useStub = (ws: string) =>
+    saveSettings(t, owner, ws, {
+      source: 'own',
+      provider: 'openai-compatible',
+      baseUrl: stub.openAiUrl,
+      model: 'stub-small',
+      on: true,
+    });
 
   beforeAll(async () => {
     stub = await startStubProvider();
@@ -526,6 +558,9 @@ describe.each(testEngines)('the assistant on a server with sign-in, on %s', (eng
   let t: TestServer;
   let w: World;
   let globex: Project;
+  /** What the test resolver answers for a name: addresses, or a function for each lookup. */
+  const names = new Map<string, string[] | (() => string[])>();
+  const lookups = new Map<string, number>();
 
   beforeAll(async () => {
     stub = await startStubProvider();
@@ -744,6 +779,29 @@ describe.each(testEngines)('the assistant on a server with sign-in, on %s', (eng
       expect(events[0]!.data, label).toMatchObject({ action, rule: 'R61' });
     }
     expect(stub.connections()).toBe(connections);
+  });
+
+  it('an item of another kind than its feature is 422 before any item is looked up', async () => {
+    for (const body of [
+      { feature: 'translate_asset', subject: { type: 'card', id: crypto.randomUUID() } },
+      { feature: 'draft_changelog', subject: { type: 'inbox_item', id: crypto.randomUUID() } },
+      { feature: 'catch_up', subject: { type: 'build', id: crypto.randomUUID() } },
+    ]) {
+      const response = await t.post('/api/v1/workspaces/acme/assistant/drafts', body, w.member);
+      expect(response.status, JSON.stringify(body)).toBe(422);
+    }
+  });
+
+  it('an Idempotency-Key on Test connection is refused in words that name Test connection', async () => {
+    const response = await t.request('POST', '/api/v1/workspaces/acme/assistant/test', {
+      as: w.owner,
+      json: { source: 'install' },
+      headers: { 'idempotency-key': 'k-1' },
+    });
+    expect(response.status).toBe(400);
+    const { message } = await errorOf(response);
+    expect(message).toContain('Test connection');
+    expect(message).not.toContain('draft');
   });
 
   it('a Member cannot read or change the settings; R6: a Reviewer gets no host', async () => {

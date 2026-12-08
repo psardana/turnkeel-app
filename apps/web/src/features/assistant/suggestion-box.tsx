@@ -15,6 +15,7 @@ import {
   type Suggestion,
 } from '@/lib/assistant';
 import type { Names } from '@/lib/holders';
+import { ApiError } from '@/lib/api';
 import { toastFailure } from '@/lib/toast';
 import { messages } from '@/messages';
 
@@ -64,6 +65,26 @@ export function SuggestionBox({
 }) {
   const suggestion = useSuggestion(suggestionKey);
   const labelId = useId();
+  const labelRef = useRef<HTMLHeadingElement>(null);
+  const editRef = useRef<HTMLTextAreaElement>(null);
+  const [editFocus, setEditFocus] = useState(0);
+  const phase = suggestion?.phase ?? null;
+  const announcement = useAnnouncement(suggestion);
+
+  // A control or Ask again was pressed: the label takes focus.
+  const focusRequested = suggestion?.focusRequested === true;
+  useEffect(() => {
+    if (!focusRequested) return;
+    labelRef.current?.focus();
+    updateSuggestion(suggestionKey, { focusRequested: false });
+  }, [focusRequested, suggestionKey]);
+  // Edit puts focus in the text area.
+  useEffect(() => {
+    if (editFocus > 0) editRef.current?.focus();
+  }, [editFocus]);
+
+  if (!suggestion || phase === null) return null;
+  const { start, failure } = suggestion;
   const text = textOf(suggestion);
   const busy = phase === 'asking' || phase === 'writing';
 
@@ -71,6 +92,11 @@ export function SuggestionBox({
   const close = () => {
     discardSuggestion(suggestionKey);
     returnFocus();
+  };
+  const stop = () => {
+    // Stop with no text closes the box; with text, the box stays with what arrived.
+    if (suggestion.text === '') returnFocus();
+    stopDraft(suggestionKey);
   };
 
   const copy = async () => {
@@ -296,6 +322,19 @@ export function SuggestionBox({
       </div>
     </section>
   );
+}
+
+function incompleteLine(incomplete: NonNullable<Suggestion['incomplete']>): string {
+  switch (incomplete) {
+    case 'stopped':
+      return messages.assistant.stopped;
+    case 'cut':
+      return messages.assistant.cut;
+    case 'fit':
+      return messages.assistant.cutToFit;
+    case 'timed_out':
+      return messages.assistant.timedOutPartial;
+  }
 }
 
 /**

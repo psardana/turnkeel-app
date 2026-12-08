@@ -15,6 +15,7 @@ import {
   MinusIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Field } from '@/components/form';
 import { ErrorState, PageHeader } from '@/components/states';
@@ -121,14 +122,66 @@ function SettingsForm({ settings }: { settings: AssistantSettings }) {
   const workspace = useWorkspace();
   const queryClient = useQueryClient();
   const install = settings.install.set ? settings.install : null;
+  const initial = fieldsOf(settings);
+  const [source, setSource] = useState<AssistantSource>(initial.source);
+  const [provider, setProvider] = useState<AssistantProvider>(initial.provider);
+  const [baseUrl, setBaseUrl] = useState(initial.baseUrl);
+  const [preset, setPreset] = useState<PresetId>(initial.preset);
+  const [model, setModel] = useState(initial.model);
   const [apiKey, setApiKey] = useState('');
   const [replacing, setReplacing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [dailyCap, setDailyCap] = useState(initial.dailyCap);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [test, setTest] = useState<{
+    result: TestAssistantResponse | 'too_many';
+    named: boolean;
+  } | null>(null);
   const [models, setModels] = useState<string[]>([]);
+  const keyFieldRef = useRef<HTMLInputElement>(null);
+  const cancelRemoveRef = useRef<HTMLButtonElement>(null);
+  const removeRef = useRef<HTMLButtonElement>(null);
+  // Where focus goes once the control that a press draws is there.
+  const focusNext = useRef<'key' | 'cancel' | 'remove' | null>(null);
+  const setFocusNext = (target: 'key' | 'cancel' | 'remove') => {
+    focusNext.current = target;
+  };
+  useEffect(() => {
+    const next = focusNext.current;
+    if (next === null) return;
+    focusNext.current = null;
+    const target =
+      next === 'key'
+        ? keyFieldRef.current
+        : next === 'cancel'
+          ? cancelRemoveRef.current
+          : removeRef.current;
+    target?.focus();
+  });
+
+  /**
+   * After every save the form shows what was saved, and a typed key, Replace and Remove
+   * are cleared, so a key typed for one address never goes with another. The form
+   * is not drawn again from scratch, so the control that was used keeps focus.
+   */
+  const reset = (saved: AssistantSettings) => {
+    const next = fieldsOf(saved);
+    setSource(next.source);
+    setProvider(next.provider);
+    setBaseUrl(next.baseUrl);
+    setPreset(next.preset);
+    setModel(next.model);
+    setDailyCap(next.dailyCap);
+    setApiKey('');
+    setReplacing(false);
+    setRemoving(false);
+  };
 
   const trimmedUrl = baseUrl.trim().replace(/\/+$/, '');
   const addressChanged = provider !== settings.provider || trimmedUrl !== (settings.baseUrl ?? '');
+  const savedKeyHolds = settings.keySet && !addressChanged;
+  const showKeyField =
+    source === 'own' && settings.canStoreKey && (!savedKeyHolds || (replacing && !removing));
   const target =
     source === 'install' && install
       ? { host: install.host, kind: install.hostKind }
@@ -146,6 +199,12 @@ function SettingsForm({ settings }: { settings: AssistantSettings }) {
     if (!chosen) return;
     setProvider(chosen.provider);
     setBaseUrl(chosen.baseUrl);
+    setTest(null);
+  };
+  /** The API the base URL speaks: a preset sets it, and a person can change it. */
+  const chooseAdapter = (value: AssistantProvider) => {
+    setProvider(value);
+    setPreset(presetOf(value, trimmedUrl === '' ? null : trimmedUrl));
     setTest(null);
   };
 
@@ -215,6 +274,7 @@ function SettingsForm({ settings }: { settings: AssistantSettings }) {
     (entry) => entry.id !== 'ollama' || settings.localAddressAllowed,
   );
   const sourceName = useId();
+  const adapterName = useId();
 
   return (
     <form

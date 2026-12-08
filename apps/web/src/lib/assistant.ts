@@ -158,6 +158,15 @@ interface Entry {
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 let version = 0;
+let clock = 0;
+
+/**
+ * A counter that moves on when a call ends. A box that was drawn before a call ended
+ * says so in its status line; one drawn after says nothing.
+ */
+export function suggestionClock(): number {
+  return clock;
+}
 
 function emit() {
   version += 1;

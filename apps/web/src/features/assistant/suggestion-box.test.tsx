@@ -20,6 +20,7 @@ import {
   useSuggestion,
 } from '@/lib/assistant';
 import type { Names } from '@/lib/holders';
+import { ApiError } from '@/lib/api';
 import { ME } from '@/testing/cards';
 import { testId } from '@/testing/events';
 import { messages } from '@/messages';
@@ -67,6 +68,9 @@ function controlledStream() {
     },
   };
 }
+
+const ask = () =>
+  askForDraft(key, 'acme', { feature: 'catch_up', subject: { type: 'card', id: CARD } }, () => {});
 
 /** A draft's stream as the server sends it. */
 function streamOf(events: [string, unknown][]): Response {

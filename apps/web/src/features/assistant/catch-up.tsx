@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useRef } from 'react';
 import { useSession } from '@/features/session/session';
 import { askForDraft, assistantStateQuery, suggestionKey, useSuggestion } from '@/lib/assistant';
 import { addStatusLine, newIdempotencyKey } from '@/lib/cards';

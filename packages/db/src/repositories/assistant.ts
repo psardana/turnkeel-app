@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AssistantOutcome } from '@turnkeel/protocol';
+import { and, count, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { Executor } from '../database.js';
 import {
   created,

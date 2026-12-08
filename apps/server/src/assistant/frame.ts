@@ -108,6 +108,15 @@ export function frameItem(input: FrameInput, max: number = INPUT_MAX_CHARS): Fra
 
 // eslint-disable-next-line no-control-regex -- the control characters are what it removes
 const controlButBreaks = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+/**
+ * The characters that are not drawn but change what is drawn: every format character
+ * (Unicode category Cf: the direction marks, embeddings, overrides and isolates, the
+ * zero-width characters, U+FEFF, the soft hyphen) and the whole tag block, U+E0000 to
+ * U+E007F.
+ */
+const invisibleCharacters = /[\p{Cf}\u{E0000}-\u{E007F}]/gu;
+/** The line and paragraph separators, which become line breaks. */
+const separators = /[\u2028\u2029]/g;
 
 /**
  * An answer's text as it may reach the page: line breaks and tabs stay, every

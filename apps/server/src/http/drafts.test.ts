@@ -260,6 +260,26 @@ describe.each(testEngines)('assistant calls on %s', (engine) => {
     expect(markers[0]).not.toBe(markers[1]);
   });
 
+  it('a page that leaves after the last piece of text and before done records the call as stopped', async () => {
+    const card = await cardWithLines(t, w.member, 'acme', 'app', { title: 'Leave early' });
+    stub.next({ kind: 'answer', pieces: ['All ', 'of it.'], stallAfter: true });
+    const response = await catchUp(t, w.member, 'acme', card.card.id);
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    while (!answerOf(parseEvents(text.slice(0, text.lastIndexOf('\n\n') + 2))).endsWith('of it.')) {
+      const chunk = (await reader.read()) as { done: boolean; value?: Uint8Array };
+      if (chunk.done) throw new Error('The stream ended before the text did.');
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    expect(text).not.toContain('event: done');
+    await reader.cancel();
+    await waitUntilNoneRunning(t);
+    const called = (await eventsOf(t, 'acme')).at(-1)!;
+    expect(called.type).toBe('assistant.called');
+    expect(called.data.outcome).toBe('stopped');
+  });
+
   it('Owner, Admin and Member may ask; a Reviewer, a Viewer and a Tester may not; a feature not built is 422', async () => {
     const card = await cardWithLines(t, w.owner, 'acme', 'app', { title: 'Who may ask' });
     for (const as of [w.owner, w.admin]) {

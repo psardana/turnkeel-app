@@ -31,6 +31,15 @@ export { checkBlockedBy, type BlockedByProblem, type BlockingEdge } from './bloc
 export { can, canReach, type Place } from './can.js';
 export { type Allowed, type Decision, type Denied } from './decision.js';
 export {
+  newForAgent,
+  newForPerson,
+  readableReplies,
+  type FeedbackForNew,
+  type NewForPerson,
+  type ReplyForNew,
+  type StepForNew,
+} from './new-labels.js';
+export {
   GATE_BODY_MAX,
   GATE_FIELD_MAX,
   GATE_TITLE_MAX,
