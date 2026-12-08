@@ -25,6 +25,15 @@ const summariseFeedback = [
   'Say only what the data says. If the data does not say something, do not guess it.',
 ].join('\n');
 
+const translateAsset = [
+  'You help a person write the text of a store listing or a marketing asset in another language.',
+  'The data below is the asset: its title, the note of whoever proposed it, the language tag of the source text, the language tag to write in, and the source text.',
+  'Write the source text in the language to write in. Keep its meaning, its tone and its length as close as the language allows, and keep line breaks where the source has them.',
+  'Keep product names, numbers and anything in quotation marks as they are.',
+  'Write only the text in the new language: no title, no explanation, no quotation marks around it, no Markdown.',
+  'Say only what the source says. Do not add to it.',
+].join('\n');
+
 const instructions: Partial<Record<AssistantFeature, string>> = {
   draft_posts: draftPosts,
   draft_card: draftCard,

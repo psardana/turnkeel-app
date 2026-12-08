@@ -108,6 +108,8 @@ const ownerPrefix = (owner: DraftOwner) => `${DRAFT_PREFIX}${owner.userId}.${own
 export const cardTarget = (cardId: string, field: string) =>
   `card.${cardId.toLowerCase()}.${field}`;
 
+const targetKey = (owner: DraftOwner, target: string) => `${ownerPrefix(owner)}${target}`;
+
 function storage(): Storage | null {
   try {
     return window.localStorage;
@@ -164,6 +166,19 @@ export function clearDraftAt(owner: DraftOwner, target: string, confirmed?: stri
 
 export function loadDraft(owner: DraftOwner, cardId: string, field: string): Draft | null {
   return loadDraftAt(owner, cardTarget(cardId, field));
+}
+
+export function storeDraft(owner: DraftOwner, cardId: string, field: string, draft: Draft): void {
+  storeDraftAt(owner, cardTarget(cardId, field), draft);
+}
+
+export function clearDraft(
+  owner: DraftOwner,
+  cardId: string,
+  field: string,
+  confirmed?: string,
+): void {
+  clearDraftAt(owner, cardTarget(cardId, field), confirmed);
 }
 
 /**

@@ -48,6 +48,8 @@ import {
   type HostClient,
 } from '../assistant/address.js';
 import { catchUpInput } from '../assistant/catch-up.js';
+import { frameItem, Letters, type Frame, type FrameInput } from '../assistant/frame.js';
+import { summariseFeedbackInput } from '../assistant/summarise-feedback.js';
 import {
   DEFAULT_DAILY_CAP,
   DRAFT_USABLE_MS,
@@ -74,6 +76,7 @@ import type { Logger } from '../log.js';
 import { messages } from '../messages.js';
 import type { SecretBox } from '../secrets/secrets.js';
 import { idOr404, openWorkspace, recordDenied, reposOf } from './access.js';
+import { getBuild } from './builds.js';
 import { appendEvent, requirePerson, stampOf, type ServiceContext } from './context.js';
 
 /*
@@ -748,6 +751,155 @@ interface DraftSubject {
   text(letters: Letters): Promise<FrameInput>;
 }
 
+/** A card, for Catch me up: one the caller may not read is the one 404. */
+async function cardSubject(
+  ctx: ServiceContext,
+  workspaceId: string,
+  idParam: string,
+): Promise<DraftSubject> {
+  const { principal } = ctx.caller;
+  const cardId = idOr404(idParam);
+  const place = await findCardPlace(ctx.db, cardId);
+  if (!place || place.workspaceId !== workspaceId.toLowerCase()) throw notFound();
+  if (!canReach(principal, place).allowed) throw notFound();
+  if (!can(principal, 'card.read', place).allowed) throw notFound();
+  const repos = reposOf(ctx.db, workspaceId);
+  const [card, project] = await Promise.all([
+    repos.cards.get(cardId),
+    repos.projects.get(place.projectId),
+  ]);
+  if (!card || !project) throw notFound();
+  const key = `${project.key}-${card.number}`;
+  return {
+    id: card.id,
+    place,
+    project,
+    key,
+    archived: card.archivedAt !== null,
+    async text(letters) {
+      const lines = await repos.statusLines.listForCard(card.id);
+      const history = catchUpReadsHistory(principal, place)
+        ? (
+            await repos.events.list({
+              subjectId: card.id,
+              projectId: project.id,
+              types: ['card.created', 'card.moved', 'card.updated'],
+              limit: 500,
+            })
+          ).items
+        : [];
+      const blockerIds = history.flatMap((event) => {
+        const value: unknown = event.data.blockedBy;
+        const after: unknown = Array.isArray(value) ? (value as unknown[])[1] : undefined;
+        return Array.isArray(after)
+          ? after.filter((id): id is string => typeof id === 'string')
+          : [];
+      });
+      const blockers = await repos.cards.getMany([...new Set(blockerIds)]);
+      const keyById = new Map(
+        blockers.map((other) => [other.id, `${project.key}-${other.number}`]),
+      );
+      return catchUpInput({
+        key,
+        card,
+        lines,
+        events: history,
+        letters,
+        keyOf: (id) => keyById.get(id.toLowerCase()) ?? keyById.get(id) ?? null,
+      });
+    },
+  };
+}
+
+/**
+ * A build, for Summarise feedback: one the caller may not read is the one 404. Its
+ * text is the build as the person reads it through `GET /builds/:id`, so a note they may
+ * not read is not sent.
+ */
+async function buildSubject(
+  ctx: ServiceContext,
+  workspaceId: string,
+  idParam: string,
+): Promise<DraftSubject> {
+  const { principal } = ctx.caller;
+  const buildId = idOr404(idParam);
+  const found = await findItemPlace(ctx.db, 'build', buildId);
+  if (!found || found.projectId === null || found.workspaceId !== workspaceId.toLowerCase()) {
+    throw notFound();
+  }
+  const place = { workspaceId: found.workspaceId, projectId: found.projectId };
+  if (!canReach(principal, place).allowed) throw notFound();
+  if (!can(principal, 'build.read', place).allowed) throw notFound();
+  const repos = reposOf(ctx.db, workspaceId);
+  const [build, project] = await Promise.all([
+    repos.builds.get(buildId),
+    repos.projects.get(place.projectId),
+  ]);
+  if (!build || !project) throw notFound();
+  return {
+    id: build.id,
+    place,
+    project,
+    key: build.key,
+    archived: build.archivedAt !== null,
+    async text(letters) {
+      const view = (await getBuild(ctx, build.id)) as BuildView;
+      return summariseFeedbackInput(view, letters);
+    },
+  };
+}
+
+/**
+ * A text asset, for Draft in <language>: one the caller may not read is the
+ * one 404. It fits when it is a text asset, the locale asked for is not its source,
+ * and another locale of the project has text (`sourceVariantOf`). What is sent is its
+ * title and note, the source text and the two tags.
+ */
+async function assetSubject(
+  ctx: ServiceContext,
+  workspaceId: string,
+  idParam: string,
+  locale: string | undefined,
+): Promise<DraftSubject> {
+  const { principal } = ctx.caller;
+  const assetId = idOr404(idParam);
+  const found = await findItemPlace(ctx.db, 'asset', assetId);
+  if (!found || found.projectId === null || found.workspaceId !== workspaceId.toLowerCase()) {
+    throw notFound();
+  }
+  const place = { workspaceId: found.workspaceId, projectId: found.projectId };
+  if (!canReach(principal, place).allowed) throw notFound();
+  if (!can(principal, 'asset.read', place).allowed) throw notFound();
+  const repos = reposOf(ctx.db, workspaceId);
+  const [asset, project] = await Promise.all([
+    repos.assets.get(assetId),
+    repos.projects.get(place.projectId),
+  ]);
+  if (!asset || !project) throw notFound();
+  const variants = await repos.assets.variants([asset.id]);
+  const source = sourceVariantOf(project.locales, locale ?? '', variants);
+  return {
+    id: asset.id,
+    place,
+    project,
+    key: asset.key,
+    archived: asset.archivedAt !== null,
+    fits: asset.kind === 'text' && source !== null,
+    text() {
+      return Promise.resolve(
+        translateAssetInput({
+          key: asset.key,
+          title: asset.title,
+          note: asset.note,
+          sourceLocale: source?.locale ?? '',
+          targetLocale: locale ?? '',
+          sourceText: source?.text ?? '',
+        }),
+      );
+    },
+  };
+}
+
 /** How a call ended, as the route saw it. */
 export interface CallEnd {
   outcome: 'ok' | 'stopped' | 'refused' | 'timed_out' | 'interrupted';
@@ -892,6 +1044,20 @@ function eventSubjectOf(row: AssistantCallRow): 'card' | 'build' | 'asset' | 'po
     return row.subjectType;
   }
   return 'card';
+}
+
+/** The key of a call's item, as its event names it: `APP-12`, or a build's key. */
+async function subjectKeyOf(repos: Repositories, row: AssistantCallRow): Promise<string | null> {
+  if (row.subjectType === 'build') return (await repos.builds.get(row.subjectId))?.key ?? null;
+  if (row.subjectType === 'asset') return (await repos.assets.get(row.subjectId))?.key ?? null;
+  // A post has no key.
+  if (row.subjectType === 'post') return null;
+  if (row.subjectType === 'project') return (await repos.projects.get(row.subjectId))?.key ?? null;
+  const [card, project] = await Promise.all([
+    repos.cards.get(row.subjectId),
+    repos.projects.get(row.projectId),
+  ]);
+  return card && project ? `${project.key}-${card.number}` : null;
 }
 
 // --- The draft mark ------------------------------------------------------------------
