@@ -1,0 +1,28 @@
+{
+  "name": "@turnkeel/connector-app-store-connect",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The App Store Connect connector of Turnkeel: review status and build state for gate checks.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@turnkeel/connector-sdk": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

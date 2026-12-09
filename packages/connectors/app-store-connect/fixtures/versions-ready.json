@@ -1,0 +1,27 @@
+{
+  "data": [
+    {
+      "type": "appStoreVersions",
+      "id": "f2a1c0de-0000-4000-8000-000000000001",
+      "attributes": {
+        "platform": "IOS",
+        "versionString": "2.0",
+        "appStoreState": "READY_FOR_SALE",
+        "appVersionState": "READY_FOR_DISTRIBUTION",
+        "createdDate": "2026-09-01T10:00:00.000+00:00"
+      }
+    },
+    {
+      "type": "appStoreVersions",
+      "id": "f2a1c0de-0000-4000-8000-000000000002",
+      "attributes": {
+        "platform": "IOS",
+        "versionString": "2.1",
+        "appStoreState": "READY_FOR_SALE",
+        "appVersionState": "READY_FOR_DISTRIBUTION",
+        "createdDate": "2026-11-02T09:30:00.000+00:00"
+      }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/apps/1234567890/appStoreVersions" }
+}

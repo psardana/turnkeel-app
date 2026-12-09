@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "type": "appStoreVersions",
+      "id": "f2a1c0de-0000-4000-8000-000000000003",
+      "attributes": {
+        "platform": "IOS",
+        "versionString": "2.1",
+        "appStoreState": "WAITING_FOR_REVIEW",
+        "appVersionState": "WAITING_FOR_REVIEW",
+        "createdDate": "2026-11-02T09:30:00.000+00:00"
+      }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/apps/1234567890/appStoreVersions" }
+}

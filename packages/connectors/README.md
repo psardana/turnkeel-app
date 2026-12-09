@@ -1,5 +1,7 @@
 # Connectors
 
+One folder per connector. The first three came with the connector runtime:
+
 - `manual`: the install every project has, named `manual`, for the amounts agents post and people upload by hand.
 - `app-store-connect`: the review status of a version and the state of a build, for gate checks.
 - `webhook-publisher`: the outbound webhook, which hands approved posts, signed, to an `https` address. Only the publishing job calls its `send()`.

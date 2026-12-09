@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "type": "appStoreVersions",
+      "id": "f2a1c0de-0000-4000-8000-000000000004",
+      "attributes": {
+        "platform": "MAC_OS",
+        "versionString": "1.4",
+        "appStoreState": "READY_FOR_SALE",
+        "createdDate": "2026-10-20T08:00:00.000+00:00"
+      }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/apps/1234567890/appStoreVersions" }
+}

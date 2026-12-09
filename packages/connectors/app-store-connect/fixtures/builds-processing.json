@@ -1,0 +1,14 @@
+{
+  "data": [
+    {
+      "type": "builds",
+      "id": "b0a1c0de-0000-4000-8000-000000000002",
+      "attributes": {
+        "version": "47",
+        "uploadedDate": "2026-11-11T12:00:00.000+00:00",
+        "processingState": "PROCESSING"
+      }
+    }
+  ],
+  "links": { "self": "https://api.appstoreconnect.apple.com/v1/builds" }
+}
