@@ -17,6 +17,7 @@ import {
 } from './items.js';
 import { agentSessionsRepository } from './sessions.js';
 import { assistantCallsRepository, assistantSettingsRepository } from './assistant.js';
+import { connectorInstallsRepository, listingsRepository } from './launch.js';
 
 /**
  * The repositories of one workspace. This is the only way to reach them, and it
@@ -118,6 +119,15 @@ export type {
 } from './items.js';
 export type { AgentSessionPatch, NewAgentSession } from './sessions.js';
 export type { AssistantCallEnd, AssistantSettingsValues, NewAssistantCall } from './assistant.js';
+export type {
+  ConnectorInstallPatch,
+  ListingPatch,
+  ListingRowPatch,
+  NewConnectorInstall,
+  NewListing,
+  NewListingRow,
+} from './launch.js';
+export { manualInstallValues } from './launch.js';
 export type {
   DocBriefRow,
   DocRow,

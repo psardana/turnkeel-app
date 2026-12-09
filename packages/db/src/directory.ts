@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NO_SIGN_IN_SUFFIX, type Membership } from '@turnkeel/core';
 import { isTransaction, type Executor, type Transaction } from './database.js';
 import { ConflictError, NotInTransactionError, uniqueViolation } from './errors.js';
+import { manualInstallValues } from './repositories/launch.js';
 import {
   created,
   type AgentRow,
@@ -582,6 +583,76 @@ export async function installForWebhook(
     .where(and(eq(connectorInstalls.id, installId), isNull(workspaces.deletedAt)))
     .limit(1);
   return rows[0]?.install ?? null;
+}
+
+/** Whether an install's schedule says it is due at `now`: hourly after an hour, daily after a day. */
+function dueAt(now: Date) {
+  const hour = new Date(now.getTime() - 60 * 60 * 1000);
+  const day = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  return or(
+    and(
+      eq(connectorInstalls.schedule, 'hourly'),
+      or(isNull(connectorInstalls.lastRunAt), lt(connectorInstalls.lastRunAt, hour)),
+    ),
+    and(
+      eq(connectorInstalls.schedule, 'daily'),
+      or(isNull(connectorInstalls.lastRunAt), lt(connectorInstalls.lastRunAt, day)),
+    ),
+  );
+}
+
+/**
+ * The installs whose schedule says they are due: hourly ones that have not run
+ * for an hour, daily ones that have not run for a day, never a disabled one, one of a
+ * deleted workspace or one of an archived project. With `connectors`, only the installs
+ * of those connectors. The longest waiting first.
+ */
+export async function dueInstalls(
+  executor: Executor,
+  now: Date,
+  connectors?: readonly string[],
+): Promise<ConnectorInstallRow[]> {
+  if (connectors !== undefined && connectors.length === 0) return [];
+  const rows = await executor
+    .select({ install: connectorInstalls })
+    .from(connectorInstalls)
+    .innerJoin(workspaces, eq(workspaces.id, connectorInstalls.workspaceId))
+    .leftJoin(projects, eq(projects.id, connectorInstalls.projectId))
+    .where(
+      and(
+        isNull(workspaces.deletedAt),
+        isNull(connectorInstalls.disabledAt),
+        isNull(projects.archivedAt),
+        connectors === undefined
+          ? undefined
+          : inArray(connectorInstalls.connector, [...connectors]),
+        dueAt(now),
+      ),
+    )
+    .orderBy(sql`${connectorInstalls.lastRunAt} asc nulls first`, asc(connectorInstalls.id));
+  return rows.map((row) => row.install);
+}
+
+/**
+ * Claims a due install for one run of the scheduled job: sets its `last_run_at` to
+ * `now` if it is still due and enabled, and answers it, or null when it is not due any
+ * more, as when an overlapping run claimed it first. The update locks the row, and a
+ * second claim waits for it and then finds it no longer due, so an install never runs
+ * twice at once; and one whose run then fails is not first in line again.
+ */
+export async function claimDueInstall(
+  executor: Executor,
+  installId: string,
+  now: Date,
+): Promise<ConnectorInstallRow | null> {
+  const rows = await executor
+    .update(connectorInstalls)
+    .set({ lastRunAt: now })
+    .where(
+      and(eq(connectorInstalls.id, installId), isNull(connectorInstalls.disabledAt), dueAt(now)),
+    )
+    .returning();
+  return rows[0] ?? null;
 }
 
 /** Every workspace that has a working session with no open tool call, silent since `before`
