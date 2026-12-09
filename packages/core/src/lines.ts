@@ -925,6 +925,32 @@ function listingLine(context: KindContext, listing: ListingLineItem): void {
   );
 }
 
+/**
+ * A Decision line, read under `decision.read`: a proposed decision,
+ * which waits on anyone who may decide. Who and when: whoever recorded it, and when. A
+ * decision of the workspace (no project) is read by the workspace role.
+ */
+function decisionLine(context: KindContext, decision: DecisionLineItem): void {
+  if (!may(context, 'decision.read', decision.projectId)) return;
+  const turn = decisionTurn(decision);
+  if (turn.reason === 'none') return;
+  const line: TurnLine = {
+    kind: 'decision',
+    tab: tabOfKind.decision,
+    projectId: decision.projectId,
+    ref: { id: decision.id },
+    turn,
+    count: 1,
+    title: decision.title,
+    from: principalAsFrom(decision.recordedBy),
+    at: decision.createdAt,
+    context: { words: decision.words },
+  };
+  place(context, line, decision.projectId, (action) =>
+    may(context, action as Action, decision.projectId),
+  );
+}
+
 function principalAsFrom(ref: PrincipalRef): LineFrom {
   return ref.kind === 'system' ? { kind: 'system' } : { kind: ref.kind, id: ref.id };
 }
