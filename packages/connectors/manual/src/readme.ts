@@ -1,0 +1,3 @@
+/** The text of README.md, which the Connectors screen offers. A test holds the two together. */
+export const readme =
+  '# Manual\n\nThe `manual` connector of Turnkeel.\n\n## What it is\n\n- Every project has one install of it, named `manual`, made together with the project. The workspace has one more, for Signals that belong to no project.\n- It takes the Signals that agents post and the amounts that a person uploads by hand, for Money.\n- An install of it cannot be removed.\n\n## What it reads\n\nNothing. It reaches no vendor, so it needs no credentials, no settings and no secrets, and it has no schedule.\n\n## Live account\n\nThere is no account to run it against. Its test checks that a run asks for nothing and brings nothing in.\n';

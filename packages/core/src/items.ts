@@ -49,6 +49,15 @@ export interface ListingForTurn {
   readonly removedAt: Date | string | null;
 }
 
+/**
+ * A listing waits on anyone who may mark its rows until every row is marked done.
+ * Its open rows are one item, however many there are. A removed listing waits on nobody.
+ */
+export function listingTurn(listing: ListingForTurn): Turn {
+  if (listing.removedAt !== null || listing.left === 0) return { holder: null, reason: 'none' };
+  return { holder: { can: 'listing.mark' }, reason: 'mark' };
+}
+
 /** What an asset's turn needs. */
 export interface AssetForTurn {
   readonly archivedAt: Date | string | null;

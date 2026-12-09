@@ -64,6 +64,8 @@ export const gateCheckInstallSchema = z.strictObject({
   disabled: z.boolean(),
 });
 
+export type GateCheckInstall = z.infer<typeof gateCheckInstallSchema>;
+
 /** The held change as an agent reads it: the commit's text is wrapped. */
 function heldChangeOf<Always extends z.ZodType, Marked extends z.ZodType>(
   text: TextKinds<Always, Marked>,

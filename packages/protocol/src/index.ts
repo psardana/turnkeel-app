@@ -350,4 +350,7 @@ export * from './session.js';
 export * from './text.js';
 export * from './agent-config.js';
 export * from './assistant.js';
+export * from './listing.js';
+export * from './connector.js';
+export * from './launch.js';
 export * from './routine-words.js';
