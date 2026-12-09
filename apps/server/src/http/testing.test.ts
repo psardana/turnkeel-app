@@ -38,6 +38,8 @@ describe.each(testEngines)('Testing on %s', (engine) => {
   let agent: AgentClient;
   let botId: string;
   let view: BuildView;
+  /** The file of the agent's own run of step "open": never sent to a model. */
+  let runFileId: string;
 
   const post = {
     build: { title: 'Second run', platform: 'android', note: 'Try it on a slow network.' },

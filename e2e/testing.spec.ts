@@ -337,6 +337,188 @@ test('at 390 px the features are a strip, the steps take the width, and the cont
   }
 });
 
+test('a save answered 401 keeps the note on the device, says to sign in again, and saves once signed in', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seedBuild(page);
+  await page.goto(`/w/my-workspace/ship/testing?project=${seeded.project.key}`);
+  // Signed out, as far as the save can tell.
+  await page.route('**/api/v1/steps/*/note', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'unauthorized', message: 'Sign in first.' } }),
+    }),
+  );
+  const note = page.getByRole('textbox', { name: 'Your note, step 1' });
+  await note.fill('Written while signed out.');
+  const status = stepBlock(page, 1).getByRole('status').first();
+  await expect(status).toHaveText('Sign in again to save. Your text stays on this device.');
+  await expect(status).not.toContainText('It will not try again');
+  await expect(note).toHaveValue('Written while signed out.');
+  // Signed in again: the next try saves it.
+  await page.unroute('**/api/v1/steps/*/note');
+  await expect(status).toContainText(/Saved \d\d:\d\d/, { timeout: 45_000 });
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Your note, step 1' })).toHaveValue(
+    'Written while signed out.',
+  );
+});
+
+/** A build whose first feature has a title far wider than a phone. */
+const longTitle =
+  'Share a note with a person who has never used the app before, from the share sheet of another app';
+async function seedLongBuild(seeded: Awaited<ReturnType<typeof seedBuild>>) {
+  const body = buildBody();
+  await seeded.agentCall(
+    'PUT',
+    `/workspaces/my-workspace/projects/${seeded.project.key}/builds/tf-47`,
+    {
+      ...body,
+      build: { ...body.build, title: 'Long titles build' },
+      features: [{ ...body.features[0]!, key: 'long', title: longTitle }, body.features[1]!],
+    },
+  );
+}
+
+test('at 390 px nothing makes the page scroll sideways, with a long feature title, in Testing and in the pane of Your turn', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seedBuild(page);
+  await seedLongBuild(seeded);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sideways = () =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+
+  await page.goto(`/w/my-workspace/ship/testing?project=${seeded.project.key}&build=tf-47`);
+  const strip = page.getByRole('group', { name: 'Features' });
+  await expect(strip.getByRole('button', { name: new RegExp(`^${longTitle}`) })).toBeVisible();
+  await expect(strip.getByRole('button', { name: /^Export as PDF/ })).toContainText('1 new');
+  expect(await sideways()).toBe(0);
+
+  await page.goto(`/w/my-workspace/turn?project=${seeded.project.key}`);
+  await page.getByRole('link', { name: /to test in build Long titles build/ }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: /Long titles build/, level: 2 })).toBeVisible();
+  await expect(sheet.getByRole('group', { name: 'Features' })).toBeVisible();
+  expect(await sideways()).toBe(0);
+  expect(await sheet.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
+test('one row of a build is open at a time, the line keeps what was New until the pane closes, and the pane says whose turn it is now', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seedBuild(page);
+  const key = seeded.project.key;
+  // A tick: that step waits on the agent for feedback, the other two on the person.
+  await page.goto(`/w/my-workspace/ship/testing?project=${key}&build=tf-46&feature=export`);
+  await page.getByRole('checkbox', { name: 'Step 3' }).click();
+  await expect(progress(page)).toHaveText('1 of 3 steps done, 1 of 2 features done');
+
+  await page.goto(`/w/my-workspace/turn?project=${key}`);
+  const mine = page.getByRole('link', { name: /2 steps to test in build Share sheet build/ });
+  const others = page
+    .getByRole('region', { name: 'Waiting on others' })
+    .getByRole('link', { name: /Feedback to read on \d+ steps? in build Share sheet build/ });
+  await expect(mine).toBeVisible();
+  await expect(others).toBeVisible();
+  // Export was opened in Testing; Share is all New still.
+  await expect(mine).toContainText('2 new for you');
+
+  // The person's row is open, and only it.
+  await mine.click();
+  await expect(page).toHaveURL(/item=steps%3Atf-46%40/);
+  await expect(mine).toHaveAttribute('aria-current', 'true');
+  await expect(others).not.toHaveAttribute('aria-current', 'true');
+  const pane = page.getByRole('region', { name: /Share sheet build/ });
+  await expect(pane.getByRole('heading', { name: 'Share a note', level: 3 })).toBeVisible();
+  // The pane marked Share seen, and the line keeps its count while the pane is open.
+  await expect(pane.getByText('New', { exact: true }).first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(mine).toContainText('2 new for you');
+
+  // The person ticks what was theirs; the pane says whose turn it is now.
+  await pane.getByRole('button', { name: 'Mark feature done' }).click();
+  await expect(pane.getByRole('status').filter({ hasText: 'Now with' })).toContainText(
+    seeded.agent.name,
+  );
+  await expect(mine).toHaveCount(0);
+
+  // The agent's row: open, and only it.
+  await others.click();
+  await expect(others).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('[aria-current="true"][data-item]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Close' }).click();
+});
+
+test('the count of New on a line goes down once its pane is closed', async ({ page, enter }) => {
+  await enter(page);
+  const seeded = await seedBuild(page);
+  await page.goto(`/w/my-workspace/turn?project=${seeded.project.key}`);
+  const line = page.getByRole('link', { name: /3 steps to test in build Share sheet build/ });
+  await expect(line).toContainText('3 new for you');
+  await line.click();
+  const pane = page.getByRole('region', { name: /Share sheet build/ });
+  await expect(pane.getByRole('heading', { name: 'Share a note', level: 3 })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(line).toContainText('3 new for you');
+  await page.keyboard.press('Escape');
+  // Share is seen now: Export's one step is New still.
+  await expect(line).toContainText('1 new for you');
+});
+
+test('an archived build opens by its key, read-only; a key no build has says so and opens no other build', async ({
+  page,
+  enter,
+}) => {
+  await enter(page);
+  const seeded = await seedBuild(page);
+  const key = seeded.project.key;
+  await callFrom(page)('PUT', `/workspaces/my-workspace/projects/${key}/builds/old-1`, {
+    ...buildBody(),
+    build: { title: 'An old build', platform: 'web' },
+  });
+  const old = (await callFrom(page)('GET', `/workspaces/my-workspace/projects/${key}/builds`)) as {
+    items: { id: string; key: string }[];
+  };
+  const oldId = old.items.find((item) => item.key === 'old-1')!.id;
+  await callFrom(page)('POST', `/builds/${oldId}/archive`, {});
+
+  // The Testing tab: archived, with the tag, and nothing to tick or write.
+  await page.goto(`/w/my-workspace/ship/testing?project=${key}&build=old-1`);
+  await expect(page.getByText('An old build')).toBeVisible();
+  await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Mark feature done' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More for build old-1' })).toHaveCount(0);
+
+  // A key nobody has: the sentence, and not the newest build in its place.
+  await page.goto(`/w/my-workspace/ship/testing?project=${key}&build=no-such-build`);
+  await expect(page.getByText('There is nothing at this address.')).toBeVisible();
+  await expect(page.getByText('Share sheet build')).toHaveCount(0);
+  await expect(progress(page)).toHaveCount(0);
+
+  // The pane of Your turn: the archived build opens the same way.
+  await page.goto(`/w/my-workspace/turn?project=${key}&item=steps:old-1`);
+  const pane = page.getByRole('region', { name: /An old build/ });
+  await expect(pane.getByText('Archived', { exact: true })).toBeVisible();
+  await expect(pane.getByRole('checkbox')).toHaveCount(0);
+  await expect(pane.getByRole('link', { name: 'Open in Testing' })).toBeVisible();
+  // Nothing at the address: no Open in Testing either.
+  await page.goto(`/w/my-workspace/turn?project=${key}&item=steps:no-such-build`);
+  await expect(page.getByText('There is nothing at this address.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open in Testing' })).toHaveCount(0);
+});
+
 test('focus goes back to More after the testers dialog and Cancel, and to the h1 of the build now shown after Archive', async ({
   page,
   enter,
