@@ -417,6 +417,51 @@ export const messages = {
       `The file changed in the repository since ${titles.length === 1 ? 'a gate was' : 'gates were'} made here, and ${titles.join(', ')} cannot be written into it as it is now. Withdraw the waiting change and make ${titles.length === 1 ? 'it' : 'them'} again first.`,
   },
 
+  connectors: {
+    noSuchConnector: 'This server has no connector by that name.',
+    manualIsBuiltIn:
+      'Every project and the workspace have one manual install, made with them. It cannot be added, renamed, disabled or removed.',
+    settingsInvalid: (fields: string) => `These settings are missing or not valid: ${fields}.`,
+    secretsInvalid: (fields: string) => `These secrets are missing or not valid: ${fields}.`,
+    unknownSecret: (fields: string) => `The connector has no secret named ${fields}.`,
+    secretsKeyMissing:
+      'This server cannot store secrets: TURNKEEL_SECRETS_KEY is not set. Set it, then install the connector.',
+    nameTaken: 'Another install of this connector in the same place has that name.',
+    disabled: 'This install is disabled. Enable it to run it.',
+    projectArchived: 'This project is archived, so its installs do not run.',
+    // What an install's last error says when the runtime, not the connector, stopped a run.
+    runNoConnector: (name: string) => `This server no longer has the connector ${name}.`,
+    runSettings: 'The settings of this install are not valid any more. Edit them.',
+    runSecretsMissing: 'The secrets of this install are not set. Edit the install to add them.',
+    runSecretsKey:
+      'The secrets of this install cannot be opened: TURNKEEL_SECRETS_KEY is not set, or it is not the key they were saved with.',
+    runNoCheck: (gate: string, check: string) =>
+      `The gate ${gate} names a check, ${check}, that this connector does not declare.`,
+    runStateTooLarge: 'The connector returned a state of more than 16 KB, which was not kept.',
+    runFailed: (gate: string | null, message: string) =>
+      gate === null ? message : `The check of ${gate} failed: ${message}`,
+    runThrew: 'The connector stopped with an error that gave no message.',
+    runStopped:
+      'The run was stopped before it finished: it reached the time a run may take, or the server stopped. The rest runs next time.',
+    runTooManyChecks: (max: number) =>
+      `One run starts at most ${max} checks; the gates after those wait for the next run.`,
+    runCrashed: 'The run stopped with an error inside Turnkeel. It runs again on its schedule.',
+    tooManyInstalls: (max: number) =>
+      `A workspace has at most ${max} connector installs besides its manual ones. Remove one to add another.`,
+    secretsUnreadable:
+      "The secrets saved for this install cannot be opened with this server's TURNKEEL_SECRETS_KEY. Enter every secret of the connector again to replace them all.",
+    // What a run says when the vendor gave new tokens Turnkeel could not keep.
+    refreshedSecretsRefused:
+      'The service gave new tokens that do not fit this connector, so they were not kept. Connect the account again.',
+    refreshedSecretsNotKept:
+      'The service gave new tokens, but the secrets of this install cannot be opened to keep them. Connect the account again.',
+    // Test connection.
+    noTest: 'This connector has no connection test. Use Run now instead.',
+    testThrew: 'The test stopped with an error that gave no message.',
+    testStopped: 'The test took too long and was stopped. Try again in a minute.',
+    tooManyTests: 'Too many tests. Try again in a minute.',
+  },
+
   local: {
     ownerName: 'Owner',
   },

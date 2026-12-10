@@ -43,6 +43,7 @@ import {
   type SecretBox,
 } from './secrets/secrets.js';
 import { createHookRefusals } from './services/sessions.js';
+import type { Connector } from '@turnkeel/connector-sdk';
 import { folderStorage, s3Storage, type FileStorage } from './files/storage.js';
 import { messages } from './messages.js';
 

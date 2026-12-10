@@ -5,6 +5,8 @@ import { closeInterruptedCalls } from '../services/assistant.js';
 import { removeUnfinishedUploads } from '../services/files.js';
 import { markStaleSessions } from '../services/sessions.js';
 import type { FileStorage } from '../files/storage.js';
+import type { ConnectorRuntime } from '../connectors/runtime.js';
+import { runDueInstalls } from '../services/connectors.js';
 import type { JobRunner } from './runner.js';
 
 /** Removes the idempotency records that are older than their 24 hours. */
@@ -21,6 +23,12 @@ export const CLOSE_INTERRUPTED_CALLS = 'assistant.close-interrupted';
 
 /** Runs the connector installs that are due on their schedule. */
 export const RUN_DUE_CONNECTORS = 'connectors.run-due';
+
+/** Makes the cards of recurrence rules on their dates. */
+export const MAKE_RECURRING_CARDS = 'recurrence.make-cards';
+
+/** Every five minutes. */
+const EVERY_FIVE_MINUTES = '*/5 * * * *';
 
 /** Every hour, at seventeen minutes past. */
 const HOURLY = '17 * * * *';
