@@ -196,6 +196,82 @@ export interface DecisionPermissions {
   readPeople: boolean;
 }
 
+/** What the person may do on Launch in one project. */
+export interface LaunchAbilities {
+  readGates: boolean;
+  readListings: boolean;
+  /** Set a gate passed, failed, not applicable or open again (not on `pass: check`). */
+  passGates: boolean;
+  /** Add evidence to a gate (`gate.check`). */
+  checkGates: boolean;
+  /** Confirm a held change (`gate.confirm_change`). */
+  confirmChanges: boolean;
+  /**
+   * Make or edit a gate in the app, which waits for the repository (`gate.confirm_change`,
+   * a person's alone).
+   */
+  editGates: boolean;
+  /** Tick and untick a listing row (`listing.mark`). */
+  markRows: boolean;
+  /** Move a card to Done and back: By hand's Done for a card (`card.move`). */
+  moveCards: boolean;
+  readPeople: boolean;
+  /** A gate's History is read from the event log. */
+  readEvents: boolean;
+  /** Set the launch date (`project.update`). */
+  updateProject: boolean;
+}
+
+export function launchAbilities(me: Me, workspaceId: string, projectId: string): LaunchAbilities {
+  const principal = principalOf(me);
+  const allowed = (action: Parameters<typeof can>[1]) =>
+    can(principal, action as 'gate.read', { workspaceId, projectId }).allowed;
+  return {
+    readGates: allowed('gate.read'),
+    readListings: allowed('listing.read'),
+    passGates: allowed('gate.pass'),
+    checkGates: allowed('gate.check'),
+    confirmChanges: allowed('gate.confirm_change'),
+    editGates: allowed('gate.confirm_change'),
+    markRows: allowed('listing.mark'),
+    moveCards: allowed('card.move'),
+    readPeople: allowed('people.read'),
+    readEvents: allowed('events.read'),
+    updateProject: allowed('project.update'),
+  };
+}
+
+/** What the person may do in Review in one project. */
+export interface ReviewAbilities {
+  /** Read assets, their decisions and notes (`asset.read`). */
+  readAssets: boolean;
+  /** Read posts (`post.read`). */
+  readPosts: boolean;
+  /** Approve, Needs changes and clearing a decision (`asset.decide`). */
+  decide: boolean;
+  /** Write one's own note on an asset (`asset.note`). */
+  note: boolean;
+  /** Propose an asset, which Save as <language> text is (`asset.propose`). */
+  propose: boolean;
+  /** Archive an asset (`asset.archive`). */
+  archive: boolean;
+  /** Draft in <language> on a text asset (`assistant.draft` and `asset.propose`). */
+  translateAsset: boolean;
+  /** Create, edit and submit posts (`post.write`). */
+  writePosts: boolean;
+  /** Skip and Bring back (`post.skip`). */
+  skipPosts: boolean;
+  /** Approve, Undo approval, Try again (`post.approve`). */
+  approvePosts: boolean;
+  /** Mark posted and its Undo (`post.send`). */
+  sendPosts: boolean;
+  /** Draft in… on a post (`assistant.draft` and `post.write`). */
+  translatePost: boolean;
+  /** Upload a file, which a post's media is (`file.upload`). */
+  upload: boolean;
+  readPeople: boolean;
+}
+
 /** What the person may do with the builds of one project. */
 export interface TestingAbilities {
   read: boolean;

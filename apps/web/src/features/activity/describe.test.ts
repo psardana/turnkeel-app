@@ -517,6 +517,110 @@ describe('describeEvent', () => {
     );
   });
 
+  it('says what happened to listings and connector installs, and never a secret', () => {
+    const say = (type: EventType, data: Record<string, unknown>) =>
+      line(describeEvent(eventOf(30, type, { data }), context));
+    expect(say('listing.synced', { created: true, key: 'chrome-web-store', rows: 4 })).toBe(
+      'added the listing [chrome-web-store]',
+    );
+    expect(say('listing.synced', { rows: ['name'], untick: ['name', 'summary'] })).toBe(
+      'synced a listing and cleared 2 ticks, because the text changed',
+    );
+    expect(say('listing.synced', { removedAt: [null, '2026-11-12T10:00:00.000Z'] })).toBe(
+      'removed a listing',
+    );
+    expect(say('listing.row_marked', { row: 'name', done: true })).toBe(
+      'ticked a row of a listing (name)',
+    );
+    expect(say('listing.row_marked', { row: 'name', done: false })).toBe(
+      'unticked a row of a listing (name)',
+    );
+    expect(
+      say('connector.installed', {
+        connector: 'app-store-connect',
+        name: 'main',
+        secretsSet: ['keyId'],
+      }),
+    ).toBe('set up the connection [main] of app-store-connect');
+    expect(
+      say('connector.updated', { name: 'main', changed: ['disabledAt'], disabled: true }),
+    ).toBe('disabled the connection [main]');
+    expect(say('connector.updated', { name: 'main', changed: ['secrets.keyId'] })).toBe(
+      'changed the secrets or settings of the connection [main]',
+    );
+    expect(say('connector.removed', { name: 'main' })).toBe('removed the connection [main]');
+    expect(say('connector.failed', { name: 'main' })).toBe(
+      'marked the connection [main] as failing',
+    );
+    expect(say('connector.recovered', { name: 'main' })).toBe(
+      'marked the connection [main] as working again',
+    );
+  });
+
+  it('says what happened to decisions, releases and the inbox, links each, and never shows what someone wrote', () => {
+    const at = (type: EventType, data: Record<string, unknown>, actor = OLIVE) =>
+      describeEvent(
+        eventOf(50, type, {
+          data,
+          projectId: PROJECT_ID,
+          subject: { type: type.startsWith('inbox') ? 'inbox_item' : 'release', id: testId(51) },
+          actor,
+        }),
+        context,
+      );
+    const decision = describeEvent(
+      eventOf(52, 'decision.proposed', {
+        data: { title: 'Yearly price', words: 'Secret words' },
+        subject: { type: 'decision', id: testId(53) },
+      }),
+      context,
+    );
+    expect(line(decision)).toBe('recorded the decision [Yearly price]');
+    expect(decision.item?.link).toEqual({ kind: 'decision', id: testId(53) });
+
+    const created = at('release.created', { version: '1.4.0', items: 3 });
+    expect(line(created)).toBe('created the release [1.4.0]');
+    expect(created.item?.link).toEqual({ kind: 'release', project: 'HAR', id: testId(51) });
+    expect(
+      line(
+        at('release.updated', {
+          changelog: ['- a', 'Secret changelog'],
+          changelogDraft: [null, 'assistant'],
+          draft: testId(54),
+          rev: [1, 2],
+        }),
+      ),
+    ).toBe('changed the changelog of [a release] with a changelog drafted by the assistant');
+    expect(line(at('release.published', { publishedVersion: '1.4.0', again: true }))).toBe(
+      'published the release [1.4.0] to the public changelog again',
+    );
+    expect(line(at('release.unpublished', { publishedVersion: '1.4.0' }))).toBe(
+      'took the release [1.4.0] off the public changelog',
+    );
+    expect(line(at('changes.received', { count: 2 }))).toBe('brought in 2 pull requests');
+
+    const received = at('inbox.received', { source: 'appstore_review', rating: 2 }, {
+      kind: 'system',
+      id: testId(0),
+      name: 'System',
+    } as never);
+    expect(line(received)).toBe('received [an inbox item] from the App Store');
+    expect(received.item?.link).toEqual({ kind: 'inbox', project: 'HAR', id: testId(51) });
+    expect(line(at('inbox.received', { source: 'manual' }))).toBe('added [an inbox item] by hand');
+    expect(line(at('inbox.carded', { cardId: testId(55), cardKey: 'HAR-12' }))).toBe(
+      'made a card from [an inbox item] as the card HAR-12',
+    );
+    expect(line(at('inbox.archived', { status: ['new', 'archived'] }))).toBe(
+      'archived [an inbox item]',
+    );
+    expect(
+      line(at('assistant.called', { feature: 'draft_changelog', key: '1.4.0', outcome: 'ok' })),
+    ).toBe('asked the assistant to draft the changelog of the release [1.4.0]');
+    expect(line(at('assistant.called', { feature: 'draft_reply', outcome: 'stopped' }))).toBe(
+      'asked the assistant to draft a reply to [an inbox item] and stopped it',
+    );
+  });
+
   it.each(eventTypes)('describes %s, with data and without', (type) => {
     const unknown = messages.activity.unknownEvent(type).before;
     for (const data of [{}, { title: 7, state: 'x', status: [1], name: null }]) {

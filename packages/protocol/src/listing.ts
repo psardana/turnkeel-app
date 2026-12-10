@@ -50,6 +50,8 @@ function listingFileOf<Always extends z.ZodType, Marked extends z.ZodType>(
   });
 }
 
+export const listingFileSchema = listingFileOf(personText);
+
 export type ListingFile = z.infer<typeof listingFileSchema>;
 
 function rowOf<Always extends z.ZodType, Marked extends z.ZodType>(

@@ -45,6 +45,7 @@ import type { ServiceContext } from './context.js';
 import { loadDirectory, type Directory } from './directory.js';
 import { contentHashes } from './assets.js';
 import { linkedOfSessions } from './sessions.js';
+import { openRowsOf } from './listings.js';
 import { Labels, turnAnswerForAgent, type LineAuthors } from './present.js';
 
 /**
