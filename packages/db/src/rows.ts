@@ -120,6 +120,9 @@ export type AssetNoteRow = typeof assetNotes.$inferSelect;
 export type DecisionRow = typeof decisions.$inferSelect;
 export type AssistantSettingsRow = typeof assistantSettings.$inferSelect;
 export type AssistantCallRow = typeof assistantCalls.$inferSelect;
+export type ListingRow = typeof listings.$inferSelect;
+export type ListingRowRow = typeof listingRows.$inferSelect;
+export type ConnectorInstallRow = typeof connectorInstalls.$inferSelect;
 
 /** Who writes a row, and when. `at` is the server's clock unless given. */
 export interface Stamp {

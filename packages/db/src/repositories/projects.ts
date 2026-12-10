@@ -4,6 +4,8 @@ import { isTransaction, type Executor, type Transaction } from '../database.js';
 import { ConflictError, NotInTransactionError } from '../errors.js';
 import { lockWorkspace } from '../events/append.js';
 import { created, updated, type ProjectRow, type Stamp } from '../rows.js';
+import { connectorInstalls, projects } from '../schema/index.js';
+import { manualInstallValues } from './launch.js';
 import type { WorkspaceScope } from '../scope.js';
 
 export interface NewProject {

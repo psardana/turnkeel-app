@@ -1560,6 +1560,170 @@ export const assistantInstallUsage = pgTable(
   (table) => [check('assistant_install_usage_calls_check', sql`${table.calls} >= 0`)],
 );
 
+/**
+ * A listing, defined in the product's repository and synced. Everything
+ * of it comes from its file except the done marks of its rows. A listing whose file left
+ * the repository is kept and marked removed.
+ */
+export const listings = pgTable(
+  'listings',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    key: text('key').notNull(),
+    title: text('title').notNull(),
+    store: text('store').$type<ListingStore>().notNull(),
+    intro: text('intro'),
+    groups: jsonb('groups').$type<{ title: string; intro: string | null }[]>().notNull(),
+    sourceFile: text('source_file').notNull(),
+    removedAt: at('removed_at'),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('listings_project_key_lower_key').on(table.projectId, sql`lower(${table.key})`),
+    uniqueIndex('listings_workspace_id_id_key').on(table.workspaceId, table.id),
+    foreignKey({
+      name: 'listings_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check(
+      'listings_store_check',
+      sql`${table.store} in ('appstore', 'play', 'chrome', 'firefox', 'social', 'other')`,
+    ),
+  ],
+);
+
+/**
+ * A row of a listing. Everything but `done_at` and `done_by` comes from the
+ * file; a row that leaves the file is deleted with its mark. `file_ids` repeats the ids
+ * in `files`, so that a file is found by the row it is attached to.
+ */
+export const listingRows = pgTable(
+  'listing_rows',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    listingId: uuid('listing_id')
+      .notNull()
+      .references(() => listings.id),
+    key: text('key').notNull(),
+    n: integer('n').notNull(),
+    groupTitle: text('group_title').notNull(),
+    label: text('label').notNull(),
+    value: text('value').notNull(),
+    limit: integer('limit'),
+    locale: text('locale'),
+    where: text('where'),
+    do: text('do'),
+    when: text('when'),
+    link: text('link'),
+    note: text('note'),
+    files: jsonb('files').$type<{ path: string; fileId: string | null }[]>().notNull(),
+    fileIds: uuid('file_ids')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::uuid[]`),
+    doneAt: at('done_at'),
+    doneByKind: text('done_by_kind').$type<PrincipalKind>(),
+    doneById: uuid('done_by_id'),
+    /** The agent that ticked it on the word of the person in `done_by`. */
+    doneAgentId: uuid('done_agent_id').references(() => agents.id),
+    doneQuote: text('done_quote'),
+  },
+  (table) => [
+    uniqueIndex('listing_rows_listing_key_lower_key').on(table.listingId, sql`lower(${table.key})`),
+    index('listing_rows_listing_idx').on(table.listingId, table.n),
+    // A file is found by the rows it is attached to, in its own workspace.
+    index('listing_rows_file_ids_idx').using('gin', table.fileIds),
+    // Tenancy: a row is in its listing's workspace.
+    foreignKey({
+      name: 'listing_rows_workspace_listing_fk',
+      columns: [table.workspaceId, table.listingId],
+      foreignColumns: [listings.workspaceId, listings.id],
+    }),
+    // A row is marked done by someone, or not at all.
+    check(
+      'listing_rows_done_check',
+      sql`(${table.doneAt} is null) = (${table.doneById} is null) and (${table.doneAt} is null) = (${table.doneByKind} is null)`,
+    ),
+    check(
+      'listing_rows_done_agent_check',
+      sql`${table.doneAgentId} is null or ${table.doneByKind} = 'user'`,
+    ),
+    check(
+      'listing_rows_done_quote_check',
+      sql`${table.doneQuote} is null or ${table.doneAgentId} is not null`,
+    ),
+  ],
+);
+
+/**
+ * One configured use of a connector. `secrets` holds the install's secrets
+ * sealed together with the secrets key, bound to this row and its connector
+ * (`apps/server/src/secrets`); `secret_names` says which are set, and a read gives nothing
+ * else of them. `name` is unique among the installs of one connector in a project, or in
+ * the workspace for an install with no project. Every project has one `manual` install,
+ * and the workspace one, made with them.
+ */
+export const connectorInstalls = pgTable(
+  'connector_installs',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id').references(() => projects.id),
+    connector: text('connector').notNull(),
+    name: text('name').notNull(),
+    settings: jsonb('settings').$type<Record<string, string>>().notNull(),
+    secrets: text('secrets'),
+    secretNames: text('secret_names')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    schedule: text('schedule').$type<'hourly' | 'daily' | 'none'>().notNull(),
+    state: jsonb('state'),
+    lastRunAt: at('last_run_at'),
+    lastOkAt: at('last_ok_at'),
+    lastError: text('last_error'),
+    disabledAt: at('disabled_at'),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('connector_installs_project_name_key')
+      .on(table.projectId, table.connector, sql`lower(${table.name})`)
+      .where(sql`${table.projectId} is not null`),
+    uniqueIndex('connector_installs_workspace_name_key')
+      .on(table.workspaceId, table.connector, sql`lower(${table.name})`)
+      .where(sql`${table.projectId} is null`),
+    index('connector_installs_workspace_idx').on(table.workspaceId),
+    // What a Change's install is checked against.
+    uniqueIndex('connector_installs_workspace_id_id_key').on(table.workspaceId, table.id),
+    // A project has at most one outbound webhook that is not disabled.
+    uniqueIndex('connector_installs_one_publisher_key')
+      .on(table.projectId)
+      .where(sql`${table.connector} = 'webhook-publisher' and ${table.disabledAt} is null`),
+    // Tenancy: an install with a project is in that project's workspace.
+    foreignKey({
+      name: 'connector_installs_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check(
+      'connector_installs_schedule_check',
+      sql`${table.schedule} in ('hourly', 'daily', 'none')`,
+    ),
+  ],
+);
+
 /** A run of a routine: made by the job, started and finished by its agent. */
 export const routineRuns = pgTable(
   'routine_runs',
