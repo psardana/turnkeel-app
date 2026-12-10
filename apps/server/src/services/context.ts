@@ -6,6 +6,7 @@ import { HttpError } from '../http/errors.js';
 import type { Logger } from '../log.js';
 import type { Mailer } from '../mail/mailer.js';
 import { messages } from '../messages.js';
+import type { ConnectorRuntime } from '../connectors/runtime.js';
 import type { DeniedLimiter } from './denials.js';
 
 /**

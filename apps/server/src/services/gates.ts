@@ -39,6 +39,7 @@ import {
 import { HttpError, notFound } from '../http/errors.js';
 import { messages } from '../messages.js';
 import { authorize, openWorkspace, reposOf } from './access.js';
+import { checkInstallOf, installForGate } from './connectors.js';
 import { loadDirectory, type Directory } from './directory.js';
 import { usableFile } from './files.js';
 import { projectOfCall } from './keys.js';
