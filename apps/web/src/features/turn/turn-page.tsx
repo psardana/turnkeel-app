@@ -36,8 +36,12 @@ import { CardView, projectOfKey } from '@/features/card/card-view';
 import { useSession, useWorkspace } from '@/features/session/session';
 import { SessionRow } from '@/features/agents/session-row';
 import { TestingView } from '@/features/testing/testing-view';
+import { GateView, HeldMark } from '@/features/launch/gate-view';
+import { ListingView } from '@/features/launch/listing-view';
+import { gatesQuery, listingsQuery } from '@/lib/launch';
 import { clockOffset, useServerNow } from '@/lib/clock';
 import { cardIdQuery, cardQuery, peopleQuery, turnQuery } from '@/lib/cards';
+import { formatDate, formatDateTime, formatDay } from '@/lib/dates';
 import {
   groupKey,
   holderOfAny,
@@ -144,6 +148,7 @@ export function TurnPage() {
 
   const mineLines = linesOf(mine.data?.pages);
   const othersLines = linesOf(others.data?.pages);
+  const projects = useQuery(projectsQuery(workspace.slug));
   const lineItem = useMemo(() => {
     if (project !== null) return itemOfLines(null);
     const keyById = new Map((projects.data ?? []).map((one) => [one.id, one.key]));
@@ -1721,6 +1726,113 @@ function SessionNowWith({
   );
   const holder = line ? refOfTurn(line.turn) : null;
   return holder ? <NowWithHolders holders={[holder]} viewer={viewer} names={names} /> : null;
+}
+
+// --- Gate and Listing lines ---------------------------------------------------------
+
+/**
+ * The project and the key an item of the URL names: `gate:<key>`, or with no project
+ * chosen `gate:APP/<key>`.
+ */
+function keyedItem(id: string, project: string | null | undefined) {
+  const slash = id.indexOf('/');
+  return slash > 0
+    ? { project: id.slice(0, slash).toUpperCase(), key: id.slice(slash + 1) }
+    : { project: project ?? null, key: id };
+}
+
+/** Launch's search for a gate, or Store listings' for a listing, a line names. */
+function launchSearchOf(kind: 'gate' | 'listing', id: string, project: string | null | undefined) {
+  const named = keyedItem(id, project);
+  return kind === 'gate'
+    ? { project: named.project ?? undefined, view: 'checklist' as const, gate: named.key }
+    : { project: named.project ?? undefined, listing: named.key };
+}
+
+/**
+ * A Gate or a Listing line in the pane: the gate as Checklist shows it, with
+ * Confirm when it has a held change, or the listing as Listings shows it. When it no
+ * longer waits on the viewer it says whose turn it is now.
+ */
+function LaunchPane({
+  kind,
+  id,
+  project,
+  projectKeyOf,
+  line,
+  showNow,
+  viewer,
+  names,
+  titleId,
+  titleRef,
+}: {
+  kind: 'gate' | 'listing';
+  id: string;
+  project: string | null;
+  projectKeyOf: (projectId: string) => string | null;
+  line: TurnLine | undefined;
+  showNow: boolean;
+  viewer: Ref;
+  names: Names;
+  titleId: string;
+  titleRef: ReactRef<HTMLHeadingElement> | undefined;
+}) {
+  const workspace = useWorkspace();
+  const named = keyedItem(id, project);
+  const projectKey =
+    named.project ?? (line?.projectId ? projectKeyOf(line.projectId) : null) ?? null;
+  const gates = useQuery({
+    ...gatesQuery(workspace.slug, projectKey ?? ''),
+    enabled: kind === 'gate' && projectKey !== null,
+  });
+  const listings = useQuery({
+    ...listingsQuery(workspace.slug, projectKey ?? ''),
+    enabled: kind === 'listing' && projectKey !== null,
+  });
+  const wanted = named.key.toLowerCase();
+  if (projectKey === null) return <LoadingRows rows={3} />;
+  if (kind === 'gate') {
+    if (gates.isPending) return <LoadingRows rows={3} />;
+    if (gates.isError) {
+      return (
+        <ErrorState
+          what={messages.launch.gateWhat}
+          error={gates.error}
+          onRetry={() => void gates.refetch()}
+        />
+      );
+    }
+    const gate = gates.data.items.find((one) => one.key.toLowerCase() === wanted);
+    if (!gate) return <p className="text-muted-foreground">{messages.turn.nothingAtAddress}</p>;
+    const open = gate.removedAt === null && (gate.state === 'open' || gate.state === 'failed');
+    return (
+      <>
+        {showNow ? (
+          <NowWithHolders holders={open ? [gate.waitsOn] : []} viewer={viewer} names={names} />
+        ) : null}
+        <GateView gate={gate} level="h2" titleId={titleId} titleRef={titleRef} />
+      </>
+    );
+  }
+  if (listings.isPending) return <LoadingRows rows={3} />;
+  if (listings.isError) {
+    return (
+      <ErrorState
+        what={messages.launch.listingsWhat}
+        error={listings.error}
+        onRetry={() => void listings.refetch()}
+      />
+    );
+  }
+  const listing = listings.data.items.find((one) => one.key.toLowerCase() === wanted);
+  if (!listing) return <p className="text-muted-foreground">{messages.turn.nothingAtAddress}</p>;
+  const left = listing.rows.filter((row) => row.doneAt === null).length;
+  return (
+    <>
+      {showNow && left === 0 ? <NowWithHolders holders={[]} viewer={viewer} names={names} /> : null}
+      <ListingView listing={listing} level="h2" titleId={titleId} titleRef={titleRef} />
+    </>
+  );
 }
 
 /** "Now with" and the holder of a turn, or "Nobody's turn now.". */

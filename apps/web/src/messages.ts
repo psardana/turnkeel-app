@@ -313,6 +313,47 @@ const passNames: Record<GatePassValue, string> = {
   check: 'A connector check passes it',
 };
 
+/** Who would pass a gate after a change from the repository, as the subject of a sentence. */
+const heldPassNames: Record<GatePassValue, string> = {
+  human: 'A person',
+  agent: "An agent's check",
+  check: 'A connector check',
+};
+
+/** "A person passes it" becomes "a person passes it", inside a sentence. */
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** The stores and profiles of a listing. */
+const storeNames: Record<ListingStore, string> = {
+  appstore: 'App Store',
+  play: 'Google Play',
+  chrome: 'Chrome Web Store',
+  firefox: 'Firefox Add-ons',
+  social: 'Social',
+  other: 'Other',
+};
+
+const byHandGroupNames: Record<ByHandGroup, string> = {
+  now: 'Do now',
+  date: 'On a date',
+  waiting: 'Waiting on someone else',
+};
+
+const scheduleNames: Record<ConnectorScheduleValue, string> = {
+  hourly: 'Every hour',
+  daily: 'Every day',
+  none: 'Not on a schedule',
+};
+
+/** "4 min ago", "3 h ago", "2 days ago": how long ago something ran. */
+function agoWords(minutes: number): string {
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
+  const days = Math.floor(minutes / 1440);
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
 const columnNames: Record<CardColumn, string> = {
   todo: 'To do',
   doing: 'In progress',
@@ -2182,6 +2223,74 @@ export const messages = {
     listingNotFound: 'There is no listing by that key here.',
     listingsWhat: 'The listings',
     tickFailed: 'The tick was not saved.',
+  },
+
+  /** The Connectors screen. */
+  connectors: {
+    title: 'Connectors',
+    intro:
+      'Connectors bring in facts from other services, such as a store’s review status, costs, revenue and mail. They read; none acts in Turnkeel.',
+    what: 'The connectors',
+    readOnly: 'Only an Owner or Admin sees the connectors of a workspace.',
+    add: 'Add',
+    noSecretsKey:
+      'This server has no TURNKEEL_SECRETS_KEY, so no connector with secrets can be installed here. Whoever runs the server sets it; secrets are encrypted with it before they are stored.',
+    workspace: 'Workspace',
+    schedule: (schedule: ConnectorScheduleValue) => scheduleNames[schedule],
+    scheduleLabel: 'Schedule',
+    lastRan: 'Last ran',
+    lastOk: 'Last ran without an error',
+    never: 'Never',
+    lastError: 'Last error',
+    disabledTag: 'Disabled',
+    builtInTag: (workspace: boolean) =>
+      workspace ? 'Made with the workspace' : 'Made with the project',
+    fixturesOnly: 'Tested only against recorded answers; not yet run against a live account.',
+    live: 'Run against a live account.',
+    readme: 'README',
+    webhookUrl: 'The address to give the vendor',
+    webhookNote:
+      'This address alone is not a secret: the connector checks every request that arrives at it.',
+    copyUrl: 'Copy address',
+    urlCopied: 'Address copied.',
+    edit: 'Edit',
+    disable: 'Disable',
+    enable: 'Enable',
+    runNow: 'Run now',
+    testConnection: 'Test connection',
+    testPassed: 'Works',
+    testFailed: 'Does not work',
+    remove: 'Remove',
+    ran: (checks: number, set: number) =>
+      `Ran ${checks} ${checks === 1 ? 'check' : 'checks'}; ${set} ${set === 1 ? 'gate' : 'gates'} changed state.`,
+    ranWithError: 'Ran, with an error. It is shown under the install.',
+    removeTitle: (name: string) => `Remove the install ${name}?`,
+    removeBody:
+      'Its secrets and settings go. Gates that use it show it as not connected, until a gate file names another.',
+    removed: (name: string) => `Removed ${name}.`,
+    disabled: (name: string) => `Disabled ${name}.`,
+    enabled: (name: string) => `Enabled ${name}.`,
+    emptyTitle: 'No installs yet',
+    actionsLabel: (name: string) => `Actions for ${name}`,
+    // --- The dialogs ---
+    addTitle: 'Add a connector',
+    addIntro: 'Pick a connector this server has, and fill in what it needs.',
+    editTitle: (name: string) => `Edit ${name}`,
+    connectorLabel: 'Connector',
+    nameLabel: 'Name',
+    nameHint: 'Lower case letters, digits and hyphens. A gate file names it as install.',
+    projectLabel: 'Project',
+    settingsHeading: 'Settings',
+    secretsHeading: 'Secrets',
+    secretsNote: 'Secrets are encrypted before they are stored and are never shown again.',
+    secretSaved: 'A value is saved.',
+    replace: 'Replace',
+    keepSecret: 'Keep the saved value',
+    install: 'Install',
+    save: 'Save',
+    installed: (name: string) => `Installed ${name}.`,
+    saved: (name: string) => `Saved ${name}.`,
+    noneToAdd: 'This server has no connector to add.',
   },
 
   tokens: {
