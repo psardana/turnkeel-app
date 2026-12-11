@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Gate, GateState, Ref } from '@turnkeel/protocol';
 import {
   CheckIcon,
   CircleIcon,
@@ -144,6 +145,8 @@ export function GateView({
   });
 
   const held = gate.heldChange;
+  // A held change of a check gate's check: the check it would have, or null for none.
+  const heldCheck = held?.check;
   return (
     <article className="grid max-w-[56rem] min-w-0 gap-5" data-gate={gate.key}>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">

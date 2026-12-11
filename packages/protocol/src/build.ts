@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { milestoneBriefOf, milestoneKeySchema } from './planning.js';
 import { authorMarkers } from './card.js';
 import { commonFields } from './common.js';
 import { agentText, noticeField, personText, type TextKinds } from './human-text.js';

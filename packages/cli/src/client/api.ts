@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  LISTING_FILE_MAX_BYTES,
+  listingFileType,
+  type DeclareFileResponse,
+  type FilePurpose,
+} from '@turnkeel/protocol';
 import { messages } from '../messages.js';
 import { CliError } from './config.js';
 

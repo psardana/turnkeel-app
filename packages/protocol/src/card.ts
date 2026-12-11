@@ -5,6 +5,31 @@ import { ruleIdSchema } from './error.js';
 import { dateSchema, idSchema, timestampSchema } from './ids.js';
 import { refSchema } from './ref.js';
 import { turnSchema } from './turn.js';
+import {
+  CARD_LABELS_MAX,
+  CHECKLIST_ITEMS_MAX,
+  cardTimeSchema,
+  checklistItemOf,
+  checklistTextSchema,
+  dueFilters,
+  epicFilterSchema,
+  epicRefSchema,
+  labelFilterSchema,
+  labelTagOf,
+  milestoneBriefOf,
+  milestoneKeySchema,
+  ownerFilterSchema,
+  recurrenceBriefSchema,
+} from './planning.js';
+import {
+  controlButLineBreaks,
+  directionAndSeparators,
+  invisibleCharacters,
+  oneLine,
+  refusedText,
+} from './line.js';
+
+export { unprocessableIssue } from './line.js';
 
 /** The columns of the Board: To do, In progress, Done. */
 export const cardColumns = ['todo', 'doing', 'done'] as const;

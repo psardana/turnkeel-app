@@ -1,7 +1,23 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import {
+  claudeCodeMcpEntry,
+  claudeMcpAddJsonCommand,
+  HOOKS_PATH,
+  LISTING_FILE_MAX_BYTES,
+  listingFileType,
+  listingFileTypes,
+  mcpClientConfig,
+  mcpClients,
+  releaseStatuses,
+  releaseStores,
+  APP_METRIC_PREFIX,
+  DEV_APP_METRIC_PREFIX,
+  type McpClient,
+} from '@turnkeel/protocol';
 import type { Output } from '../launcher.js';
 import { createApi, type Api, type Fetch } from './api.js';
+import { filesNamedIn } from './listing-paths.js';
 import {
   checkedUrl,
   isLoopback,
@@ -430,6 +446,13 @@ interface DocSyncAnswer {
   removed: string[];
   unchanged: number;
   images: NamedImage[];
+}
+
+interface ProjectSyncAnswer {
+  dryRun: boolean;
+  gates: SyncAnswer | null;
+  listings: ListingSyncAnswer | null;
+  docs?: DocSyncAnswer | null;
 }
 
 /** The `.md` files of a folder under `.turnkeel/`, sorted, or null when there is no folder. */
