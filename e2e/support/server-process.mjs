@@ -29,9 +29,13 @@ import path from 'node:path';
 
 const { loadConfig, silentLogger, startLocal, startServer } =
   await import('../../apps/server/src/index.ts');
+const { fixtureConnectors } = await import('../../apps/server/src/testing/fixture-connectors.ts');
 
 const mode = process.argv[2];
 const logger = process.env.E2E_SERVER_LOG ? undefined : silentLogger;
+// No connector request leaves the machine: App Store Connect is a stub that refuses the
+// key, every other host is refused, and Run now and the scheduled job both go there.
+const options = { ...(logger ? { logger } : {}), connectors: fixtureConnectors() };
 
 /** @type {(() => Promise<void>)[]} */
 const cleanups = [];

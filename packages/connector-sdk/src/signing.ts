@@ -49,6 +49,27 @@ export function isHttpsUrl(value: string): boolean {
   }
 }
 
+/** How far from now the time a request carries may be, unless a connector says otherwise. */
+export const DEFAULT_TOLERANCE_SECONDS = 300;
+
+/**
+ * Whether the time a request carries, in its body or a header, is within `toleranceSeconds`
+ * of `now`, before or after. It takes an ISO time, a `Date`, or a Unix time in seconds or
+ * milliseconds, as a number or as text. Anything it cannot read is outside.
+ */
+export function withinTolerance(
+  sentAt: string | number | Date | null | undefined,
+  now: Date,
+  toleranceSeconds: number = DEFAULT_TOLERANCE_SECONDS,
+): boolean {
+  const ms = timeOf(sentAt);
+  if (ms === null || !Number.isFinite(toleranceSeconds) || toleranceSeconds < 0) return false;
+  return Math.abs(now.getTime() - ms) <= toleranceSeconds * 1000;
+}
+
+/** A Unix time below this is in seconds: in milliseconds it would be in January 1970. */
+const SECONDS_BELOW = 1e11;
+
 function timeOf(value: string | number | Date | null | undefined): number | null {
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
   if (typeof value === 'number') {

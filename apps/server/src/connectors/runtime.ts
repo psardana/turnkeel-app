@@ -13,6 +13,16 @@ import {
 } from '@turnkeel/connector-sdk';
 import manual from '@turnkeel/connector-manual';
 import type { ConnectorInfo } from '@turnkeel/protocol';
+import {
+  AddressRefusedError,
+  LookupFailedError,
+  checkedAddresses,
+  systemResolver,
+  createHostClient,
+  type HostClient,
+  type HostRequest,
+  type Resolver,
+} from '../assistant/address.js';
 import type { SecretBox } from '../secrets/secrets.js';
 
 /*
@@ -119,6 +129,118 @@ export function createConnectorRuntime(input: {
 
 const hostNamePattern =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+/** The largest answer a connector's request may read: 5 MB. A larger one stops the request. */
+export const CONNECTOR_RESPONSE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** Why a connector's request was not made or not read. Its message is what the install's last error says. */
+export class ConnectorFetchError extends Error {
+  override readonly name = 'ConnectorFetchError';
+}
+
+/** The statuses whose answer has no body, which `Response` refuses one for. */
+const noBodyStatuses = new Set([101, 103, 204, 205, 304]);
+
+const methods = new Set<HostRequest['method']>(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
+
+/**
+ * The `fetch` a connector's `ctx.fetch` calls on a running server: every request
+ * goes through the assistant's address check (`assistant/address.ts`), to a public
+ * address over `https` only, never to this machine, a private network or a cloud
+ * metadata address, whatever the name resolves to. No redirect is followed: a 3xx
+ * comes back as it is. An answer over `maxBytes` stops the request and is an error. The
+ * body of a request is text.
+ */
+export function createConnectorFetch(
+  options: { client?: HostClient; resolve?: Resolver; maxBytes?: number } = {},
+): (input: string, init?: RequestInit) => Promise<Response> {
+  const client =
+    options.client ??
+    createHostClient({
+      allowance: { localAllowed: false },
+      ...(options.resolve ? { resolve: options.resolve } : {}),
+    });
+  const maxBytes = options.maxBytes ?? CONNECTOR_RESPONSE_MAX_BYTES;
+  return async (input, init = {}) => {
+    let url: URL;
+    try {
+      url = new URL(input);
+    } catch {
+      throw new ConnectorFetchError('A connector asked for an address that is not a URL.');
+    }
+    if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') {
+      throw new ConnectorFetchError('A connector reaches https addresses only.');
+    }
+    const method = (init.method ?? 'GET').toUpperCase() as HostRequest['method'];
+    if (!methods.has(method)) {
+      throw new ConnectorFetchError(`A connector cannot send a ${method} request.`);
+    }
+    const body = init.body;
+    if (body !== undefined && body !== null && typeof body !== 'string') {
+      if (!(body instanceof URLSearchParams)) {
+        throw new ConnectorFetchError('A connector sends a request body as text.');
+      }
+    }
+    const headers: Record<string, string> = {};
+    new Headers(init.headers).forEach((value, name) => {
+      headers[name] = value;
+    });
+    if (body instanceof URLSearchParams && headers['content-type'] === undefined) {
+      headers['content-type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+    }
+    const signal = init.signal ?? new AbortController().signal;
+    let response;
+    try {
+      response = await client.request({
+        url,
+        method,
+        headers,
+        ...(body === undefined || body === null ? {} : { body: String(body) }),
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof AddressRefusedError) {
+        throw new ConnectorFetchError(
+          `${url.hostname} is not an address a connector may reach: only public addresses are.`,
+        );
+      }
+      if (error instanceof LookupFailedError) {
+        throw new ConnectorFetchError(`${url.hostname} could not be found.`);
+      }
+      throw error;
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    try {
+      for await (const chunk of response.body) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          response.close();
+          throw new ConnectorFetchError(
+            `${url.hostname} answered with more than ${Math.floor(maxBytes / (1024 * 1024))} MB, which a connector does not read.`,
+          );
+        }
+        chunks.push(chunk);
+      }
+    } catch (error) {
+      response.close();
+      throw error;
+    }
+    const answerHeaders = new Headers();
+    for (const [name, value] of Object.entries(response.headers ?? {})) {
+      if (value === undefined) continue;
+      for (const one of Array.isArray(value) ? value : [value]) answerHeaders.append(name, one);
+    }
+    const status = response.status;
+    if (status < 200 || status > 599) {
+      throw new ConnectorFetchError(`${url.hostname} answered with HTTP ${status}.`);
+    }
+    return new Response(noBodyStatuses.has(status) ? null : Buffer.concat(chunks), {
+      status,
+      headers: answerHeaders,
+    });
+  };
+}
 
 /** What `GET /connectors` says of a connector. */
 export function connectorInfo(connector: Connector): ConnectorInfo {
