@@ -160,6 +160,15 @@ export function afterValues(changes: Record<string, [unknown, unknown]>): Record
   return Object.fromEntries(Object.entries(changes).map(([field, [, after]]) => [field, after]));
 }
 
+/**
+ * Whether two values are the same JSON, whatever the order of their keys. A value read
+ * back from a `jsonb` column has its keys in the database's order, not the order it was
+ * written in, so a sync compares what a file says with what is stored this way.
+ */
+export function sameJson(a: unknown, b: unknown): boolean {
+  return stableJson(a ?? null) === stableJson(b ?? null);
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
   if (value !== null && typeof value === 'object' && !(value instanceof Date)) {

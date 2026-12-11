@@ -5,6 +5,7 @@ import { expect, test } from './support/fixtures.ts';
 import { startStubProvider, type StubProvider } from '../apps/server/src/testing/stub-provider.ts';
 import { callFrom, seed } from './support/cards.ts';
 import { seedBuild } from './support/testing.ts';
+import { seedLaunch } from './support/launch.ts';
 import { linkFromMail } from './support/mail.ts';
 import { composeIsUp, startSignInServer } from './support/servers.ts';
 
