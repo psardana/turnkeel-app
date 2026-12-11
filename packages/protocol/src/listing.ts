@@ -34,6 +34,18 @@ export const listingFileTypes: Readonly<Record<string, string>> = {
   '.pdf': 'application/pdf',
 };
 
+/** The largest file `turnkeel sync` uploads for a listing row: the server's default limit. */
+export const LISTING_FILE_MAX_BYTES = 100 * 1024 * 1024;
+
+/** The media type of a listing row's file, from its path, or null for a kind no row may name. */
+export function listingFileType(path: string): string | null {
+  const dot = path.lastIndexOf('.');
+  const slash = path.lastIndexOf('/');
+  if (dot <= slash + 1) return null;
+  const extension = path.slice(dot).toLowerCase();
+  return Object.hasOwn(listingFileTypes, extension) ? (listingFileTypes[extension] ?? null) : null;
+}
+
 /** A file a row names: its path in the repository, and the file sync uploaded for it. */
 function listingFileOf<Always extends z.ZodType, Marked extends z.ZodType>(
   text: TextKinds<Always, Marked>,

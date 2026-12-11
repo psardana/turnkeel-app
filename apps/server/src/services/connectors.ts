@@ -35,6 +35,7 @@ import {
 } from '../connectors/runtime.js';
 import { HttpError, notFound } from '../http/errors.js';
 import type { Logger } from '../log.js';
+import { SecretUnreadableError } from '../secrets/secrets.js';
 import { messages } from '../messages.js';
 import { authorize, openProject, openWorkspace, reposOf } from './access.js';
 import { appendEvent, requirePerson, stampOf, type ServiceContext } from './context.js';
@@ -568,6 +569,34 @@ export interface RunLimits {
   readonly maxChecks?: number;
 }
 
+/** The most checks one run of one install starts. The rest wait for the next run. */
+export const CHECKS_PER_INSTALL_RUN = 50;
+
+/** Resolves as the promise does, or rejects when `signal` is aborted first. */
+function untilStopped<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new RunStoppedError());
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new RunStoppedError());
+    signal.addEventListener('abort', stop, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', stop);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', stop);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
+/** A run that its signal stopped: the job's time limit, or the server stopping. */
+class RunStoppedError extends Error {
+  override readonly name = 'RunStoppedError';
+}
+
 /**
  * One run of an install: its `poll()` when it has one, then every check that a
  * gate of its project points at on this install. What the connector returns is stored
@@ -808,6 +837,47 @@ async function recordRun(
 
 /** How long one run of the scheduled job may take: four minutes, inside its five. */
 export const JOB_RUN_MS = 4 * 60 * 1000;
+
+/** The most installs one run of the scheduled job runs, and of one workspace. */
+export const INSTALLS_PER_JOB_RUN = 100;
+export const INSTALLS_PER_WORKSPACE_PER_JOB_RUN = 10;
+
+/** The most checks one run of the scheduled job starts, over all its installs. */
+export const CHECKS_PER_JOB_RUN = 500;
+
+/** What bounds one run of the scheduled job; tests pass smaller ones. */
+export interface JobLimits {
+  readonly signal?: AbortSignal;
+  readonly runMs?: number;
+  readonly installs?: number;
+  readonly installsPerWorkspace?: number;
+  readonly checks?: number;
+}
+
+/**
+ * The installs in the order the job runs them: one of each workspace in turn, the one
+ * that has waited longest first, so a workspace with many installs does not hold the
+ * others back.
+ */
+function takeTurns(
+  due: readonly ConnectorInstallRow[],
+  perWorkspace: number,
+): ConnectorInstallRow[] {
+  const queues = new Map<string, ConnectorInstallRow[]>();
+  for (const install of due) {
+    const queue = queues.get(install.workspaceId) ?? [];
+    if (queue.length < perWorkspace) queue.push(install);
+    queues.set(install.workspaceId, queue);
+  }
+  const order: ConnectorInstallRow[] = [];
+  for (let round = 0; round < perWorkspace; round += 1) {
+    for (const queue of queues.values()) {
+      const next = queue[round];
+      if (next) order.push(next);
+    }
+  }
+  return order;
+}
 
 /**
  * The scheduled job: runs the installs that are due, each on its own.

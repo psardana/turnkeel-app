@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { holdsCheckChange, parseGateFiles, weakensGate } from './index.js';
 
 const appStore = `---
 area: App Store

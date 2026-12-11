@@ -19,6 +19,7 @@ import type { KeyedWrite, ServiceContext } from '../services/context.js';
 import { keptInProject } from '../services/kept.js';
 import { launchOf } from '../services/launch.js';
 import * as listings from '../services/listings.js';
+import * as sync from '../services/sync.js';
 import { idOr404 } from '../services/access.js';
 
 /*
@@ -172,6 +173,33 @@ const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
 
 /** How many requests one install id takes in a minute; the rest get the same 404. */
 export const WEBHOOKS_PER_MINUTE = 60;
+
+/** How many install ids the limiter remembers at once; past it the oldest window is forgotten. */
+const LIMITER_ENTRIES_MAX = 10_000;
+
+/**
+ * Counts the requests of each install id in a window of a minute, in memory. A server
+ * that restarts starts counting again, which is enough to stop a flood from reaching
+ * the database and `verify()` on every request.
+ */
+export function createWebhookLimiter(perMinute: number = WEBHOOKS_PER_MINUTE) {
+  const windows = new Map<string, { start: number; count: number }>();
+  return (installId: string, now: number = Date.now()): boolean => {
+    const key = installId.toLowerCase();
+    const window = windows.get(key);
+    if (!window || now - window.start >= 60_000) {
+      windows.delete(key);
+      if (windows.size >= LIMITER_ENTRIES_MAX) {
+        const oldest = windows.keys().next().value;
+        if (oldest !== undefined) windows.delete(oldest);
+      }
+      windows.set(key, { start: now, count: 1 });
+      return true;
+    }
+    window.count += 1;
+    return window.count <= perMinute;
+  };
+}
 
 /**
  * `POST /webhooks/:installId`. The raw body, as bytes and as text, and

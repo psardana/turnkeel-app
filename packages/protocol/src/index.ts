@@ -353,4 +353,5 @@ export * from './assistant.js';
 export * from './listing.js';
 export * from './connector.js';
 export * from './launch.js';
+export * from './sync.js';
 export * from './routine-words.js';

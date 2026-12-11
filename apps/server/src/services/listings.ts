@@ -13,6 +13,7 @@ import {
 import { HttpError, notFound } from '../http/errors.js';
 import { messages } from '../messages.js';
 import { authorize, openWorkspace, reposOf } from './access.js';
+import { dryRunOf, SyncProblems } from './gates.js';
 import { usableFile } from './files.js';
 import { projectOfCall } from './keys.js';
 import { assertLiveProject, openPlace } from './places.js';

@@ -194,6 +194,19 @@ export class SyncProblems extends Error {
   }
 }
 
+/** The gate files of a sync, parsed, or their problems. */
+export function parsedGateFiles(files: GateSyncRequest['files']): readonly ParsedGate[] {
+  const parsed = parseGateFiles(files);
+  if (!parsed.ok) {
+    throw new SyncProblems(parsed.problems.map((one) => `${one.file}:${one.line}: ${one.message}`));
+  }
+  return parsed.gates;
+}
+
+/** A check as a sync's answer names it: `connector.name`, or null for none. */
+const checkName = (check: GateRow['check']) =>
+  check === null ? null : `${check.connector}.${check.name}`;
+
 /**
  * `POST /workspaces/:ws/projects/:p/gates/sync`, under `gate.sync`. Every gate
  * file: the definitions are replaced and each gate's state and evidence are kept by `id`.
@@ -245,6 +258,25 @@ export async function syncGates(
   return input.dryRun === true ? dryRunOf(ctx, run) : keptTransaction(ctx, workspace.id, run);
 }
 
+/** A dry run reads in a transaction it rolls back, so it can never write. */
+export async function dryRunOf<T>(
+  ctx: ServiceContext,
+  run: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  let answer: T | null = null;
+  await ctx.db
+    .transaction(async (tx) => {
+      answer = await run(tx);
+      throw new DryRunDone();
+    })
+    .catch((error: unknown) => {
+      if (!(error instanceof DryRunDone)) throw error;
+    });
+  return answer as T;
+}
+
+class DryRunDone extends Error {}
+
 /**
  * A gate sync inside `tx`, which the caller opened. Throws `SyncProblems`
  * before it writes anything when a gate names what cannot be found.
@@ -267,11 +299,15 @@ export async function applyGateSync(
   parsedGates: readonly ParsedGate[],
   input: { dryRun: boolean; commit: string | null; branch: string | null },
 ): Promise<GateSyncResponse> {
+  const { dryRun } = input;
+  const repos = reposOf(tx, workspaceId);
   await repos.workspace.lock();
+  const projectRow = await repos.projects.get(projectId);
   if (!projectRow) throw notFound();
   if (projectRow.archivedAt !== null) {
     throw new HttpError('project_archived', messages.errors.projectArchived);
   }
+  const directory = await loadDirectory(tx, workspaceId);
   const owners = (await repos.members.list())
     .filter(({ member }) => member.role === 'owner')
     .sort((a, b) => a.member.createdAt.getTime() - b.member.createdAt.getTime());
@@ -279,7 +315,9 @@ export async function applyGateSync(
   /** The parties this sync made, by the key of the gate that named them (no event of their own). */
   const newParties = new Map<string, { id: string; name: string }>();
   const resolved: Resolved[] = [];
+  const installs = await repos.connectorInstalls.ofProjects([projectId]);
   const stamp = stampOf(ctx, now);
+  const known = [...ctx.connectors.connectors.keys()].sort().join(', ');
   for (const gate of parsedGates) {
     // Each problem names the line of the field it is about, or the gate's heading.
     const at = (field: string) => `${gate.sourceFile}:${gate.fieldLines[field] ?? gate.line}`;
@@ -365,6 +403,7 @@ export async function applyGateSync(
     }
     if (ref) resolved.push({ gate, waitsOn: ref, milestoneId });
   }
+  if (problems.length > 0) throw new SyncProblems(problems);
 
   const answer: GateSyncResponse = {
     dryRun,
@@ -378,6 +417,7 @@ export async function applyGateSync(
     partiesCreated: dryRun ? [...wouldMake.values()] : answerParties,
     delivered: [],
   };
+  const existing = await repos.gates.list([projectId]);
   const byKey = new Map(existing.map((row) => [row.key.toLowerCase(), row]));
   const by = principalRef(ctx.caller.principal);
   const heldChange = (change: Pick<HeldChange, 'pass' | 'check' | 'remove'>): HeldChange => ({
