@@ -423,6 +423,28 @@ interface ListingSyncAnswer {
   files: { path: string; sha256: string | null }[];
 }
 
+interface DocSyncAnswer {
+  dryRun: boolean;
+  created: string[];
+  updated: string[];
+  removed: string[];
+  unchanged: number;
+  images: NamedImage[];
+}
+
+/** The `.md` files of a folder under `.turnkeel/`, sorted, or null when there is no folder. */
+function turnkeelFiles(root: string, folder: 'gates' | 'listings') {
+  const dir = path.join(root, '.turnkeel', folder);
+  if (!existsSync(dir)) return null;
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.md'))
+    .sort()
+    .map((name) => ({
+      path: `.turnkeel/${folder}/${name}`,
+      text: readTurnkeelFile(root, path.join(dir, name)),
+    }));
+}
+
 /**
  * `turnkeel sync [--dry-run] [--all-removed]`: the text of every gate file,
  * every listing file and every doc that `.turnkeel/docs.yml` lists, for the server to parse
@@ -641,6 +663,59 @@ async function sync(argv: readonly string[], deps: ClientDeps, out: Out): Promis
     }
   }
   return 0;
+}
+
+/**
+ * Every file the listing rows name, checked before any is read in full or sent:
+ * not hidden, an image, a video or a PDF by its extension, a regular file inside the
+ * repository and not a symbolic link, at most `LISTING_FILE_MAX_BYTES`, and tracked and not
+ * ignored by git. Each problem names the listing file and the line of its `- file:` field;
+ * with any, nothing is uploaded.
+ */
+function checkedListingFiles(
+  root: string,
+  named: readonly { path: string; line: number; source: string }[],
+): { path: string; absolute: string; sha256: string }[] {
+  const problems: string[] = [];
+  const firstOf = new Map<string, { line: number; source: string }>();
+  for (const one of named) if (!firstOf.has(one.path)) firstOf.set(one.path, one);
+  const usable: { path: string; absolute: string }[] = [];
+  for (const [relative, where] of firstOf) {
+    const problem = (message: string) =>
+      problems.push(`${where.source}:${where.line}: ${relative}: ${message}`);
+    if (relative.split('/').some((part) => part.startsWith('.'))) {
+      problem(messages.client.listingFileHidden);
+      continue;
+    }
+    if (listingFileType(relative) === null) {
+      problem(messages.client.listingFileKind(Object.keys(listingFileTypes).join(', ')));
+      continue;
+    }
+    const file = repoFile(root, relative);
+    if (typeof file !== 'string') {
+      problem(file.problem);
+      continue;
+    }
+    if (lstatSync(file).size > LISTING_FILE_MAX_BYTES) {
+      problem(messages.client.listingFileTooLarge(LISTING_FILE_MAX_BYTES));
+      continue;
+    }
+    usable.push({ path: relative, absolute: file });
+  }
+  const git = gitStateOf(
+    root,
+    usable.map((one) => one.path),
+  );
+  for (const one of usable) {
+    const where = firstOf.get(one.path)!;
+    const problem = (message: string) =>
+      problems.push(`${where.source}:${where.line}: ${one.path}: ${message}`);
+    if (git === null) problem(messages.client.listingFileNoGit);
+    else if (git.ignored.has(one.path)) problem(messages.client.listingFileIgnored);
+    else if (!git.tracked.has(one.path)) problem(messages.client.listingFileNotTracked);
+  }
+  if (problems.length > 0) throw new CliError(messages.client.listingFileProblems(problems));
+  return usable.map((one) => ({ ...one, sha256: sha256Of(one.absolute) }));
 }
 
 // --- Testing ------------------------------------------------------------------------------

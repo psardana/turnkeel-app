@@ -32,6 +32,7 @@ import {
   storeGate,
 } from '@/lib/launch';
 import { launchAbilities } from '@/lib/permissions';
+import { fetchEvents, keys, projectsQuery } from '@/lib/queries';
 import { toastFailure } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
@@ -110,6 +111,9 @@ export function GateView({
   const people = useQuery({ ...peopleQuery(workspace.slug, null), enabled: can.readPeople });
   const names = namesOf(people.data);
   const viewer: Ref = { kind: 'user', id: me.user.id };
+  // The project's repository, for the link to the source file.
+  const projects = useQuery(projectsQuery(workspace.slug));
+  const sourceUrl = sourceFileUrl(repoUrl, gate.sourceFile);
   const Heading = level;
   const ownTitleId = useId();
 

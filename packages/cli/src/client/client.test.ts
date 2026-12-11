@@ -1701,6 +1701,206 @@ describe('the assistant', () => {
   });
 });
 
+describe('posts', () => {
+  it('the CLI has no command that approves, marks posted, skips or sends a post, and calls none of those endpoints', () => {
+    expect(clientCommands.some((name) => /approve|publish|send|unpost|skip/i.test(name))).toBe(
+      false,
+    );
+    const folder = path.dirname(new URL(import.meta.url).pathname);
+    for (const file of ['commands.ts', 'api.ts']) {
+      const text = readFileSync(path.join(folder, file), 'utf8');
+      for (const route of ['/approve', '/unapprove', '/posted', '/unpost', '/skip', '/restore']) {
+        expect(text, `${file} ${route}`).not.toContain(route);
+      }
+    }
+  });
+});
+
+describe('turnkeel sync of listings', () => {
+  const listingFile =
+    '---\nid: chrome\ntitle: Chrome Web Store\nstore: chrome\n---\n\n## Listing\n\n### Name\n- id: name\n- limit: 5\n- file: assets/shot.png\n\nTurnkeel\n';
+  const route = 'POST /api/v1/workspaces/acme/projects/APP/sync';
+  const gateAnswer = {
+    dryRun: false,
+    created: [],
+    updated: [],
+    removed: [],
+    held: [],
+    dropped: [],
+    changedSincePassed: [],
+    unchanged: 1,
+  };
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  const listings = () => path.join(dir, '.turnkeel', 'listings');
+
+  beforeEach(() => {
+    writeFileSync(
+      path.join(dir, '.turnkeel', 'gates', 'store.md'),
+      '## A\n- id: a\n- waitsOn: @olive\n',
+    );
+    mkdirSync(listings());
+    writeFileSync(path.join(listings(), 'chrome.md'), listingFile);
+    mkdirSync(path.join(dir, 'assets'));
+    writeFileSync(path.join(dir, 'assets', 'shot.png'), 'png bytes');
+    git('init', '-q');
+    git('add', '.');
+  });
+
+  const listingAnswer = (dryRun: boolean, files: { path: string; sha256: string | null }[]) => ({
+    dryRun,
+    created: ['chrome'],
+    updated: [],
+    removed: [],
+    unchanged: 0,
+    overLimit: [
+      {
+        listing: 'chrome',
+        row: 'name',
+        file: '.turnkeel/listings/chrome.md',
+        line: 9,
+        length: 8,
+        limit: 5,
+      },
+    ],
+    untick: [],
+    files,
+  });
+  const answerWith = (files: { path: string; sha256: string | null }[]) => (body: unknown) => {
+    const dryRun = (body as { dryRun?: boolean }).dryRun === true;
+    return { dryRun, gates: gateAnswer, listings: listingAnswer(dryRun, files) };
+  };
+  const uploadRoutes = {
+    'POST /api/v1/workspaces/acme/projects/APP/files': {
+      fileId: '11111111-1111-4111-8111-111111111111',
+      upload: { url: 'http://127.0.0.1:4480/upload/1', headers: {} },
+    },
+    'PUT /upload/1': {},
+    'POST /api/v1/files/*': {},
+  };
+  const gates = [{ path: '.turnkeel/gates/store.md', text: '## A\n- id: a\n- waitsOn: @olive\n' }];
+  const listingsSent = [{ path: '.turnkeel/listings/chrome.md', text: listingFile }];
+
+  it('sends gates and listings in one call, uploads the file its own rows name as listing_file, then applies with the map', async () => {
+    const { deps, sent, out } = setup({
+      // The server names a path no row names: the CLI never uploads it.
+      [route]: answerWith([
+        { path: 'assets/shot.png', sha256: null },
+        { path: 'secrets/id_rsa', sha256: null },
+      ]),
+      ...uploadRoutes,
+    });
+    expect(await run(deps, 'sync')).toBe(0);
+    const syncs = sent.filter((one) => one.url.endsWith('/projects/APP/sync'));
+    expect(syncs.map((one) => one.body)).toEqual([
+      { gates, listings: listingsSent, dryRun: true },
+      {
+        gates,
+        listings: listingsSent,
+        uploads: { 'assets/shot.png': '11111111-1111-4111-8111-111111111111' },
+      },
+    ]);
+    const declared = sent.filter((one) => one.url.endsWith('/projects/APP/files'));
+    expect(declared.map((one) => one.body)).toEqual([
+      expect.objectContaining({
+        name: 'shot.png',
+        mime: 'image/png',
+        purpose: 'listing_file',
+        bytes: 9,
+      }),
+    ]);
+    expect(out).toContain('  uploaded: assets/shot.png');
+    expect(out).toContain(
+      '  over its limit: chrome name has 8 characters, 3 over 5 (.turnkeel/listings/chrome.md:9)',
+    );
+  });
+
+  it('uploads nothing the server holds already, and --dry-run makes the first call only', async () => {
+    const held = createHash('sha256').update('png bytes').digest('hex');
+    const { deps, sent, out } = setup({
+      [route]: answerWith([{ path: 'assets/shot.png', sha256: held }]),
+    });
+    expect(await run(deps, 'sync', '--dry-run')).toBe(0);
+    expect(sent).toHaveLength(1);
+    expect(out).toContain(messages.client.listingsSynced(true, 1));
+    expect(out.some((line) => line.includes('would upload'))).toBe(false);
+  });
+
+  it('when the server finds a problem, nothing is uploaded and nothing applied', async () => {
+    const { deps, sent, err } = setup({
+      [route]: Response.json(
+        {
+          error: {
+            code: 'sync_failed',
+            message:
+              'The gate and listing files have problems, and nothing was changed:\n.turnkeel/gates/store.md:3: waitsOn names a handle that nobody in this workspace has.\n.turnkeel/listings/chrome.md:11: A row has no such field.',
+          },
+        },
+        { status: 422 },
+      ),
+      ...uploadRoutes,
+    });
+    expect(await run(deps, 'sync')).toBe(1);
+    expect(sent).toHaveLength(1);
+    // One problem a line.
+    expect(err[0]?.split('\n')).toEqual([
+      'The server refused this (422): The gate and listing files have problems, and nothing was changed:',
+      '.turnkeel/gates/store.md:3: waitsOn names a handle that nobody in this workspace has.',
+      '.turnkeel/listings/chrome.md:11: A row has no such field.',
+    ]);
+  });
+
+  it('every file a row names is checked first, each problem with its listing file and line, and nothing is uploaded or applied', async () => {
+    const big = path.join(dir, 'assets', 'big.mp4');
+    writeFileSync(big, '');
+    truncateSync(big, 100 * 1024 * 1024 + 1);
+    writeFileSync(path.join(dir, 'assets', 'loose.png'), 'not added');
+    writeFileSync(path.join(dir, '.gitignore'), 'assets/ignored.png\n');
+    writeFileSync(path.join(dir, 'assets', 'ignored.png'), 'ignored');
+    git('add', '-f', 'assets/ignored.png');
+    writeFileSync(path.join(dir, '.env'), 'SECRET=1');
+    writeFileSync(path.join(dir, 'notes.txt'), 'notes');
+    symlinkSync(path.join(home, 'nowhere.png'), path.join(dir, 'assets', 'link.png'));
+    git('add', 'notes.txt', 'assets/link.png');
+    writeFileSync(
+      path.join(listings(), 'chrome.md'),
+      `${listingFile}\n### More\n- id: more\n- file: .env\n- file: notes.txt\n- file: assets/missing.png\n- file: assets/link.png\n- file: assets/big.mp4\n- file: assets/loose.png\n- file: assets/ignored.png\n\nMore\n`,
+    );
+    const { deps, sent, err } = setup({
+      [route]: answerWith([{ path: 'assets/shot.png', sha256: null }]),
+      ...uploadRoutes,
+    });
+    expect(await run(deps, 'sync')).toBe(1);
+    // Only the dry run was sent: no upload, no call that applies.
+    expect(sent.map((one) => one.url.replace(/^.*\/api\/v1/, ''))).toEqual([
+      '/workspaces/acme/projects/APP/sync',
+    ]);
+    const where = '.turnkeel/listings/chrome.md';
+    expect(err[0]?.split('\n')).toEqual([
+      'The files the listing rows name have problems; nothing was uploaded or changed:',
+      `${where}:18: .env: ${messages.client.listingFileHidden}`,
+      `${where}:19: notes.txt: ${messages.client.listingFileKind('.png, .jpg, .jpeg, .webp, .gif, .mp4, .webm, .mov, .pdf')}`,
+      `${where}:20: assets/missing.png: ${messages.client.noSuchFile}`,
+      `${where}:21: assets/link.png: ${messages.client.notARegularFile}`,
+      `${where}:22: assets/big.mp4: ${messages.client.listingFileTooLarge(100 * 1024 * 1024)}`,
+      `${where}:23: assets/loose.png: ${messages.client.listingFileNotTracked}`,
+      `${where}:24: assets/ignored.png: ${messages.client.listingFileIgnored}`,
+    ]);
+  });
+
+  it('outside a git repository it uploads nothing', async () => {
+    rmSync(path.join(dir, '.git'), { recursive: true, force: true });
+    const { deps, sent, err } = setup({
+      [route]: answerWith([{ path: 'assets/shot.png', sha256: null }]),
+      ...uploadRoutes,
+    });
+    expect(await run(deps, 'sync')).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(err[0]).toContain(
+      `.turnkeel/listings/chrome.md:12: assets/shot.png: ${messages.client.listingFileNoGit}`,
+    );
+  });
+});
+
 describe('turnkeel sync writes the gates made in the app', () => {
   const changes = '/api/v1/workspaces/acme/projects/APP/gate-file-changes';
   const route = 'POST /api/v1/workspaces/acme/projects/APP/sync';
