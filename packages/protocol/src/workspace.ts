@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { commonFields } from './common.js';
+import { planningPatchSchema, planningSwitchesSchema, timeZoneSchema } from './planning.js';
 
 const workspaceNameSchema = z.string().trim().min(1).max(80);
 

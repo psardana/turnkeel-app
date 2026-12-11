@@ -328,6 +328,28 @@ function importEventReach(principal: Principal, event: EventToRead): Decision {
 }
 
 /**
+ * The events of planning are read under `card.read` in their project. A
+ * `time_entry.changed` reaches only the entry's person and a person with `time.read`, and a
+ * `view.changed` only people who read the project's cards: neither reaches an agent token.
+ */
+function planningEventReach(principal: Principal, event: EventToRead): Decision {
+  if (event.projectId === null) return hide();
+  const where = { workspaceId: event.workspaceId, projectId: event.projectId };
+  if (event.type === 'time_entry.changed') {
+    if (principal.kind !== 'user') return hide();
+    const owner = event.subject?.owner;
+    const own =
+      owner !== undefined &&
+      owner.kind === 'user' &&
+      owner.id.toLowerCase() === principal.userId.toLowerCase();
+    if (own) return can(principal, 'card.read', where);
+    return can(principal, 'time.read', where);
+  }
+  if (event.type === 'view.changed' && principal.kind !== 'user') return hide();
+  return can(principal, 'card.read', where);
+}
+
+/**
  * The assistant's events reach people only, never an agent token and never a
  * Tester. `assistant.called` is read under the read action of the item the call was for.
  * `assistant.settings_changed` has no project and reaches every other person of
