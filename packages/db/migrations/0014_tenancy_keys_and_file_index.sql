@@ -1,0 +1,3 @@
+ALTER TABLE "connector_installs" ADD CONSTRAINT "connector_installs_workspace_project_fk" FOREIGN KEY ("workspace_id","project_id") REFERENCES "public"."projects"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "listing_rows" ADD CONSTRAINT "listing_rows_workspace_listing_fk" FOREIGN KEY ("workspace_id","listing_id") REFERENCES "public"."listings"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "listing_rows_file_ids_idx" ON "listing_rows" USING gin ("file_ids");
