@@ -1724,6 +1724,373 @@ export const connectorInstalls = pgTable(
   ],
 );
 
+// --- Planning -------------------------------------------------------------------------
+
+/**
+ * A milestone: a named date of a project. Removing one sets `removed_at`; a
+ * removed milestone's key and name may be used again.
+ */
+export const milestones = pgTable(
+  'milestones',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    on: date('on', { mode: 'string' }).notNull(),
+    description: text('description'),
+    removedAt: at('removed_at'),
+    ...audit(),
+  },
+  // Typed, so that the keys between tables that name each other do not make a cycle of
+  // inferred types.
+  (table): PgTableExtraConfigValue[] => [
+    uniqueIndex('milestones_project_key_key')
+      .on(table.projectId, table.key)
+      .where(sql`${table.removedAt} is null`),
+    uniqueIndex('milestones_project_name_lower_key')
+      .on(table.projectId, sql`lower(${table.name})`)
+      .where(sql`${table.removedAt} is null`),
+    // What a card's, a gate's and a build's milestone are checked against.
+    uniqueIndex('milestones_workspace_project_id_key').on(
+      table.workspaceId,
+      table.projectId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'milestones_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check('milestones_key_check', sql`${table.key} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    // The limits of a milestone, as the protocol checks them (0016).
+    check('milestones_key_length_check', sql`char_length(${table.key}) between 2 and 40`),
+    check('milestones_name_length_check', sql`char_length(${table.name}) between 1 and 80`),
+    check(
+      'milestones_description_length_check',
+      sql`${table.description} is null or char_length(${table.description}) <= 2000`,
+    ),
+  ],
+);
+
+/**
+ * An epic: a bigger idea of a project that its cards serve.
+ * Removing one sets `removed_at` and takes it off its cards; its key and name may then be
+ * used again. `proposed_by` is set for an epic an agent (or a person) proposed.
+ */
+export const epics = pgTable(
+  'epics',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    why: text('why'),
+    doneWhen: text('done_when'),
+    milestoneId: uuid('milestone_id'),
+    state: text('state').$type<EpicState>().notNull(),
+    proposedByKind: text('proposed_by_kind').$type<RefKind>(),
+    proposedById: uuid('proposed_by_id'),
+    textBy: text('text_by').$type<'user' | 'agent'>().notNull(),
+    removedAt: at('removed_at'),
+    ...audit(),
+  },
+  (table): PgTableExtraConfigValue[] => [
+    uniqueIndex('epics_project_key_key')
+      .on(table.projectId, table.key)
+      .where(sql`${table.removedAt} is null`),
+    uniqueIndex('epics_project_name_lower_key')
+      .on(table.projectId, sql`lower(${table.name})`)
+      .where(sql`${table.removedAt} is null`),
+    // What a card's epic is checked against.
+    uniqueIndex('epics_workspace_project_id_key').on(table.workspaceId, table.projectId, table.id),
+    foreignKey({
+      name: 'epics_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    // Its target milestone is of its own project.
+    foreignKey({
+      name: 'epics_project_milestone_fk',
+      columns: [table.workspaceId, table.projectId, table.milestoneId],
+      foreignColumns: [milestones.workspaceId, milestones.projectId, milestones.id],
+    }),
+    check(
+      'epics_key_check',
+      sql`${table.key} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and ${table.key} <> 'none'`,
+    ),
+    check('epics_key_length_check', sql`char_length(${table.key}) between 2 and 40`),
+    check('epics_name_length_check', sql`char_length(${table.name}) between 1 and 80`),
+    check('epics_why_length_check', sql`${table.why} is null or char_length(${table.why}) <= 2000`),
+    check(
+      'epics_done_when_length_check',
+      sql`${table.doneWhen} is null or char_length(${table.doneWhen}) <= 2000`,
+    ),
+    check('epics_state_check', sql`${table.state} in ('proposed', 'open', 'done', 'dropped')`),
+    check('epics_text_by_check', sql`${table.textBy} in ('user', 'agent')`),
+    check(
+      'epics_proposed_by_check',
+      sql`(${table.proposedByKind} is null and ${table.proposedById} is null) or (${table.proposedByKind} in ('user', 'agent') and ${table.proposedById} is not null)`,
+    ),
+    check('epics_created_by_kind_check', sql`${table.createdByKind} in (${principalKindList})`),
+    check('epics_updated_by_kind_check', sql`${table.updatedByKind} in (${principalKindList})`),
+  ],
+);
+
+/** A label of a project. A card holds label ids in `label_ids`. */
+export const labels = pgTable(
+  'labels',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    name: text('name').notNull(),
+    colour: text('colour').$type<LabelColour>().notNull(),
+    removedAt: at('removed_at'),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('labels_project_name_lower_key')
+      .on(table.projectId, sql`lower(${table.name})`)
+      .where(sql`${table.removedAt} is null`),
+    uniqueIndex('labels_workspace_project_id_key').on(table.workspaceId, table.projectId, table.id),
+    foreignKey({
+      name: 'labels_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check(
+      'labels_colour_check',
+      sql`${table.colour} in ('blue', 'violet', 'pink', 'green', 'plum', 'slate')`,
+    ),
+    check('labels_name_length_check', sql`char_length(${table.name}) between 1 and 40`),
+  ],
+);
+
+/**
+ * One item of a card's checklist. Removing an item deletes its row; its event
+ * keeps its text. `done_by` and `done_at` are set by the server when it is ticked.
+ */
+export const checklistItems = pgTable(
+  'checklist_items',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    cardId: uuid('card_id')
+      .notNull()
+      .references(() => cards.id),
+    text: text('text').notNull(),
+    rank: text('rank').notNull(),
+    done: boolean('done').notNull().default(false),
+    doneByKind: text('done_by_kind').$type<RefKind>(),
+    doneById: uuid('done_by_id'),
+    doneAt: at('done_at'),
+    textBy: text('text_by').$type<AuthorMarker>().notNull(),
+    ...audit(),
+  },
+  (table) => [
+    index('checklist_items_card_idx').on(table.cardId),
+    foreignKey({
+      name: 'checklist_items_workspace_card_fk',
+      columns: [table.workspaceId, table.cardId],
+      foreignColumns: [cards.workspaceId, cards.id],
+    }),
+    check(
+      'checklist_items_done_check',
+      sql`(${table.done} and ${table.doneAt} is not null and ${table.doneById} is not null) or (not ${table.done} and ${table.doneAt} is null and ${table.doneById} is null)`,
+    ),
+    check('checklist_items_rank_check', sql`${table.rank} ~ '^[0-9A-Za-z]*[1-9A-Za-z]$'`),
+    check(
+      'checklist_items_text_by_check',
+      sql`${table.textBy} in ('user', 'outside', 'agent', 'system')`,
+    ),
+    // R82: an item is ticked by a person or an agent (0016).
+    check(
+      'checklist_items_done_by_kind_check',
+      sql`${table.doneByKind} is null or ${table.doneByKind} in ('user', 'agent')`,
+    ),
+    check('checklist_items_text_length_check', sql`char_length(${table.text}) between 1 and 200`),
+  ],
+);
+
+/**
+ * A saved view of the Board. One that is not shared is its owner's view state
+ * and appends no event.
+ */
+export const savedViews = pgTable(
+  'saved_views',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    ownerUserId: uuid('owner_user_id')
+      .notNull()
+      .references(() => user.id),
+    name: text('name').notNull(),
+    shared: boolean('shared').notNull().default(false),
+    view: text('view').$type<BoardView>().notNull(),
+    query: jsonb('query').$type<ViewQuery>().notNull(),
+    ...audit(),
+  },
+  (table) => [
+    uniqueIndex('saved_views_owner_name_lower_key').on(
+      table.projectId,
+      table.ownerUserId,
+      sql`lower(${table.name})`,
+    ),
+    foreignKey({
+      name: 'saved_views_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check(
+      'saved_views_view_check',
+      sql`${table.view} in ('lanes', 'calendar', 'timeline', 'gantt')`,
+    ),
+    check('saved_views_name_length_check', sql`char_length(${table.name}) between 1 and 60`),
+  ],
+);
+
+/** The template of a recurrence rule, written by a person. */
+export interface RecurrenceTemplateValue {
+  title: string;
+  body: string;
+  owner: { kind: RefKind; id: string } | null;
+  priority: CardPriority;
+  area: string | null;
+  labelIds: string[];
+  milestoneId: string | null;
+  checklist: string[];
+}
+
+/** A recurrence rule: a card template with a rule of dates. */
+export const recurrenceRules = pgTable(
+  'recurrence_rules',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    template: jsonb('template').$type<RecurrenceTemplateValue>().notNull(),
+    every: integer('every').notNull(),
+    unit: text('unit').$type<RecurrenceUnit>().notNull(),
+    weekdays: integer('weekdays')
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
+    monthDay: integer('month_day'),
+    startsOn: date('starts_on', { mode: 'string' }).notNull(),
+    dueAfterDays: integer('due_after_days').notNull().default(0),
+    nextOn: date('next_on', { mode: 'string' }),
+    lastCardId: uuid('last_card_id'),
+    pausedAt: at('paused_at'),
+    removedAt: at('removed_at'),
+    textBy: text('text_by').$type<'user' | 'outside'>().notNull(),
+    ...audit(),
+  },
+  // Typed, so that the keys between tables that name each other do not make a cycle of
+  // inferred types.
+  (table): PgTableExtraConfigValue[] => [
+    uniqueIndex('recurrence_rules_workspace_project_id_key').on(
+      table.workspaceId,
+      table.projectId,
+      table.id,
+    ),
+    index('recurrence_rules_live_idx')
+      .on(table.workspaceId)
+      .where(sql`${table.removedAt} is null and ${table.pausedAt} is null`),
+    foreignKey({
+      name: 'recurrence_rules_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    // The card a rule made last is a card of its project (0016).
+    foreignKey({
+      name: 'recurrence_rules_last_card_fk',
+      columns: [table.workspaceId, table.projectId, table.lastCardId],
+      foreignColumns: [cards.workspaceId, cards.projectId, cards.id],
+    }),
+    check('recurrence_rules_unit_check', sql`${table.unit} in ('day', 'week', 'month')`),
+    check(
+      'recurrence_rules_month_day_check',
+      sql`${table.monthDay} is null or ${table.monthDay} between 1 and 31`,
+    ),
+    // ISO weekdays: Monday is 1 and Sunday 7.
+    check(
+      'recurrence_rules_weekdays_check',
+      sql`${table.weekdays} <@ array[1, 2, 3, 4, 5, 6, 7]::integer[]`,
+    ),
+    check(
+      'recurrence_rules_every_check',
+      sql`(${table.unit} = 'day' and ${table.every} between 1 and 365) or (${table.unit} = 'week' and ${table.every} between 1 and 52) or (${table.unit} = 'month' and ${table.every} between 1 and 12)`,
+    ),
+    check('recurrence_rules_due_after_check', sql`${table.dueAfterDays} between 0 and 365`),
+    // R78: a rule is written by a person, so its text is never an agent's or the system's.
+    check('recurrence_rules_text_by_check', sql`${table.textBy} in ('user', 'outside')`),
+  ],
+);
+
+/** Minutes a person worked on a card on one day. People only. */
+export const timeEntries = pgTable(
+  'time_entries',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id),
+    cardId: uuid('card_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    on: date('on', { mode: 'string' }).notNull(),
+    minutes: integer('minutes').notNull(),
+    note: text('note'),
+    ...audit(),
+  },
+  (table) => [
+    index('time_entries_card_idx').on(table.cardId),
+    index('time_entries_project_on_idx').on(table.projectId, table.on),
+    foreignKey({
+      name: 'time_entries_project_card_fk',
+      columns: [table.workspaceId, table.projectId, table.cardId],
+      foreignColumns: [cards.workspaceId, cards.projectId, cards.id],
+    }),
+    check('time_entries_minutes_check', sql`${table.minutes} between 1 and 1440`),
+    check(
+      'time_entries_note_length_check',
+      sql`${table.note} is null or char_length(${table.note}) <= 200`,
+    ),
+    // R76: an entry is a person's, written by a person.
+    check('time_entries_created_by_kind_check', sql`${table.createdByKind} = 'user'`),
+  ],
+);
+
 /** A run of a routine: made by the job, started and finished by its agent. */
 export const routineRuns = pgTable(
   'routine_runs',

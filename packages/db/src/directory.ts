@@ -819,6 +819,31 @@ export async function runningAssistantCalls(
 }
 
 /**
+ * The workspaces that are not deleted and have a routine that is neither paused nor removed,
+ * or a run that waits for its agent: what the routines job looks at.
+ */
+export async function workspacesWithRoutines(executor: Executor): Promise<string[]> {
+  const live = await executor
+    .selectDistinct({ workspaceId: routines.workspaceId })
+    .from(routines)
+    .innerJoin(workspaces, eq(workspaces.id, routines.workspaceId))
+    .where(
+      and(
+        isNull(workspaces.deletedAt),
+        isNull(routines.removedAt),
+        isNull(routines.pausedAt),
+        isNull(routines.endedAt),
+      ),
+    );
+  const open = await executor
+    .selectDistinct({ workspaceId: routineRuns.workspaceId })
+    .from(routineRuns)
+    .innerJoin(workspaces, eq(workspaces.id, routineRuns.workspaceId))
+    .where(and(isNull(workspaces.deletedAt), inArray(routineRuns.state, ['waiting', 'running'])));
+  return [...new Set([...live, ...open].map((row) => row.workspaceId))];
+}
+
+/**
  * The workspaces that are not deleted and have a recurrence rule that is neither paused
  * nor removed: what the recurrence job looks at.
  */

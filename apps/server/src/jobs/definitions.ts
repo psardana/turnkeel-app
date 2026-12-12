@@ -7,6 +7,7 @@ import { markStaleSessions } from '../services/sessions.js';
 import type { FileStorage } from '../files/storage.js';
 import type { ConnectorRuntime } from '../connectors/runtime.js';
 import { runDueInstalls } from '../services/connectors.js';
+import { makeRecurringCards } from '../services/recurrence.js';
 import type { JobRunner } from './runner.js';
 
 /** Removes the idempotency records that are older than their 24 hours. */
@@ -26,6 +27,12 @@ export const RUN_DUE_CONNECTORS = 'connectors.run-due';
 
 /** Makes the cards of recurrence rules on their dates. */
 export const MAKE_RECURRING_CARDS = 'recurrence.make-cards';
+
+/** Hands the approved posts that are due to the project's outbound webhook. */
+export const PUBLISH_POSTS = 'posts.publish';
+
+/** Every fifteen minutes. */
+const EVERY_FIFTEEN_MINUTES = '*/15 * * * *';
 
 /** Every five minutes. */
 const EVERY_FIVE_MINUTES = '*/5 * * * *';

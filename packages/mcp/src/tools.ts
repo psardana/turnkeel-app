@@ -132,6 +132,8 @@ const holder = z
     '@handle for a person, agent:name for an agent, a party name, or party:Name for a new party.',
   );
 const cardKey = z.string().describe('A card key, such as APP-12.');
+const date = z.string().describe('A date, YYYY-MM-DD.');
+const milestoneKey = z.string().describe('A milestone key, such as beta-1.');
 const waitingFor = z
   .object({
     party: z.string().optional().describe('A party name, or party:Name for a new party.'),

@@ -123,6 +123,12 @@ export type AssistantCallRow = typeof assistantCalls.$inferSelect;
 export type ListingRow = typeof listings.$inferSelect;
 export type ListingRowRow = typeof listingRows.$inferSelect;
 export type ConnectorInstallRow = typeof connectorInstalls.$inferSelect;
+export type MilestoneRow = typeof milestones.$inferSelect;
+export type LabelRow = typeof labels.$inferSelect;
+export type ChecklistItemRow = typeof checklistItems.$inferSelect;
+export type SavedViewRow = typeof savedViews.$inferSelect;
+export type RecurrenceRuleRow = typeof recurrenceRules.$inferSelect;
+export type TimeEntryRow = typeof timeEntries.$inferSelect;
 
 /** Who writes a row, and when. `at` is the server's clock unless given. */
 export interface Stamp {
@@ -674,6 +680,109 @@ export function toDecision(row: DecisionRow): Decision {
     recordedBy: { kind: row.recordedByKind, id: row.recordedById },
     textBy: row.textBy,
     rev: row.rev,
+    ...audit(row),
+  };
+}
+
+// --- Planning -------------------------------------------------------------------------
+
+export function toMilestone(row: MilestoneRow, launch: boolean): Milestone {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    key: row.key,
+    name: row.name,
+    on: row.on,
+    description: row.description,
+    removedAt: iso(row.removedAt),
+    launch,
+    ...audit(row),
+  };
+}
+
+export function toMilestoneBrief(row: MilestoneRow): MilestoneBrief {
+  return { id: row.id, key: row.key, name: row.name, on: row.on };
+}
+
+/** An epic. */
+export function toEpic(row: EpicRow): Epic {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    key: row.key,
+    name: row.name,
+    why: row.why,
+    doneWhen: row.doneWhen,
+    milestoneId: row.milestoneId,
+    state: row.state,
+    proposedBy:
+      row.proposedByKind === null || row.proposedById === null
+        ? null
+        : { kind: row.proposedByKind, id: row.proposedById },
+    textBy: row.textBy,
+    removedAt: iso(row.removedAt),
+    ...audit(row),
+  };
+}
+
+export function toLabel(row: LabelRow): Label {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    name: row.name,
+    colour: row.colour,
+    removedAt: iso(row.removedAt),
+    ...audit(row),
+  };
+}
+
+export function toLabelTag(row: LabelRow): LabelTag {
+  return { id: row.id, name: row.name, colour: row.colour };
+}
+
+export function toChecklistItem(row: ChecklistItemRow): ChecklistItem {
+  return {
+    id: row.id,
+    cardId: row.cardId,
+    text: row.text,
+    rank: row.rank,
+    done: row.done,
+    doneBy:
+      row.doneByKind === null || row.doneById === null
+        ? null
+        : { kind: row.doneByKind, id: row.doneById },
+    doneAt: iso(row.doneAt),
+    textBy: row.textBy,
+  };
+}
+
+export function toSavedView(row: SavedViewRow): SavedView {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    ownerUserId: row.ownerUserId,
+    name: row.name,
+    shared: row.shared,
+    view: row.view,
+    query: row.query,
+    ...audit(row),
+  };
+}
+
+export function toTimeEntry(row: TimeEntryRow): TimeEntry {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    cardId: row.cardId,
+    userId: row.userId,
+    on: row.on,
+    minutes: row.minutes,
+    note: row.note,
     ...audit(row),
   };
 }

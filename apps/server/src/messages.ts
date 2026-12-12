@@ -497,4 +497,63 @@ export const messages = {
   auth: {
     byInvitationOnly: 'This server takes new accounts by invitation only.',
   },
+
+  planning: {
+    featureOff: (feature: 'recurring' | 'timeTracking' | 'gantt' | 'savedViews') =>
+      ({
+        recurring:
+          'Recurring cards are turned off in this workspace. An Owner or Admin can turn them on in the workspace settings.',
+        timeTracking:
+          'Time tracking is turned off in this workspace. An Owner or Admin can turn it on in the workspace settings.',
+        gantt:
+          'The Gantt view is turned off in this workspace, and with it start dates. An Owner or Admin can turn it on in the workspace settings.',
+        savedViews:
+          'Saved views are turned off in this workspace. An Owner or Admin can turn them on in the workspace settings.',
+      })[feature],
+    unknownLabel: (name: string) =>
+      `This project has no label named ${JSON.stringify(name.slice(0, 44))}. Naming a label does not make one.`,
+    unknownMilestone: (key: string) =>
+      `This project has no milestone ${JSON.stringify(key.slice(0, 44))}.`,
+    tooManyCardLabels: (max: number) => `A card carries at most ${max} labels.`,
+    tooManyLabelFilters: (max: number) => `Name at most ${max} labels at once.`,
+    tooManyProjectLabels: (max: number) =>
+      `A project has at most ${max} labels. Remove one to add another.`,
+    tooManyItems: (max: number) => `A card holds at most ${max} items.`,
+    tooManyMilestones: (max: number) =>
+      `A project has at most ${max} milestones. Remove one to add another.`,
+    tooManyRules: (max: number) =>
+      `A project has at most ${max} recurrence rules. Remove one to add another.`,
+    itemOfOtherCard: 'That item is not on this card.',
+    milestoneKeyTaken: 'Another milestone of this project has that key.',
+    milestoneNameTaken: 'Another milestone of this project has that name.',
+    milestoneMissing: 'A new milestone needs a name and a date.',
+    milestoneInUse: (files: readonly string[]) =>
+      `A gate file names this milestone: ${files.slice(0, 5).join(', ')}. Change the gate file first.`,
+    labelNameTaken: 'Another label of this project has that name.',
+    labelMissing: 'A new label needs a colour.',
+    viewNameTaken: 'You have a view of that name in this project.',
+    tooManyViews: (max: number) => `A person has at most ${max} views in a project.`,
+    viewNotYours: 'Only its owner changes a view that is not shared.',
+    viewsPersonOnly:
+      "Saved views are a person's view of the Board. No agent token reads or writes them.",
+    timePersonOnly:
+      "Time entries are people's hours. No agent token records, changes or reads them.",
+    recurrencePersonOnly:
+      'A recurrence rule goes on making cards after its maker is gone, so only a person makes or changes one.',
+    timeOnTooLate: 'A time entry is for a day no later than tomorrow.',
+    timeZoneUnknown: 'This server does not know that time zone.',
+    launchMilestoneOfOtherProject: "The launch milestone is one of this project's milestones.",
+    rangeTooLong: (max: number) => `Ask for at most ${max} days at once.`,
+    rangeOrder: 'The end of the range is before its start.',
+    ruleCardArchived: 'That card is archived.',
+    // Epics.
+    unknownEpic: (key: string) => `This project has no epic ${JSON.stringify(key.slice(0, 44))}.`,
+    epicKeyTaken: 'Another epic of this project has that key.',
+    epicNameTaken: 'Another epic of this project has that name.',
+    epicMissing: 'A new epic needs a name.',
+    tooManyEpics: (max: number) => `A project has at most ${max} epics. Remove one to add another.`,
+    epicProposed: 'This epic is proposed. A person accepts or drops it before its state changes.',
+    epicNotProposed: 'Only a proposed epic is accepted or dropped. Change its state instead.',
+    epicNeverProposed: 'An epic does not go back to proposed.',
+  },
 } as const;
