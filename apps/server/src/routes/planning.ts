@@ -43,6 +43,7 @@ import * as recurrence from '../services/recurrence.js';
 import * as time from '../services/time.js';
 import * as views from '../services/views.js';
 import { messages } from '../messages.js';
+import { listCards } from '../services/list-cards.js';
 
 /*
  * Planning. Handlers are thin: each calls one service
@@ -174,6 +175,16 @@ export function planningRoutes(v1: Hono<AppEnv>, deps: AppDeps) {
       );
     }
     return c.json(await listCards(written, workspace, result.data));
+  });
+  v1.get('/workspaces/:ws/cards/:key/checklist', async (c) => {
+    const written = ctx(c);
+    return c.json(
+      await planning.readChecklistByKey(
+        written,
+        await openWorkspace(written, c.req.param('ws')),
+        c.req.param('key'),
+      ),
+    );
   });
 
   // --- The Board's views ---------------------------------------------------------------

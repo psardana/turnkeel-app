@@ -42,6 +42,7 @@ import { assertAllowed } from '../http/errors.js';
 import { openProject, openWorkspace, reposOf } from './access.js';
 import { forTurn } from './cards.js';
 import type { ServiceContext } from './context.js';
+import { workspaceDay } from './plan-refs.js';
 import { loadDirectory, type Directory } from './directory.js';
 import { contentHashes } from './assets.js';
 import { linkedOfSessions } from './sessions.js';

@@ -1420,6 +1420,148 @@ describe("each command calls one key-addressed route, which needs only its MCP t
     expect(await run(none.deps, 'card', 'plan', 'APP-1')).toBe(2);
   });
 
+  it('card checklist: prints the items in marked blocks (R28), and changes them as update_checklist does', async () => {
+    const answer = {
+      key: 'APP-1',
+      items: [
+        {
+          id: 'i1',
+          text: { kind: 'human_text', by: 'a person', text: 'Write it' },
+          done: true,
+          doneAt: 'x',
+        },
+        { id: 'i2', text: 'Send it', done: false, doneAt: null },
+      ],
+    };
+    const read = setup({ 'GET /api/v1/workspaces/acme/cards/APP-1/checklist': answer });
+    expect(await run(read.deps, 'card', 'checklist', 'APP-1')).toBe(0);
+    expect(routes(read.sent)).toEqual(['GET /api/v1/workspaces/acme/cards/APP-1/checklist']);
+    expect(read.out[0]).toBe(messages.client.checklistHead('APP-1', 1, 2));
+    expect(read.out).toContain('>>> human text, written by a person:');
+    expect(read.out).toContain('  | Write it');
+    expect(read.out.at(-1)).toBe(HUMAN_TEXT_NOTICE);
+    const change = setup({ 'POST /api/v1/workspaces/acme/cards/APP-1/checklist': answer });
+    expect(
+      await run(
+        change.deps,
+        'card',
+        'checklist',
+        'APP-1',
+        '--add',
+        'Check it',
+        '--done',
+        'i2',
+        '--undo',
+        'i1',
+        '--edit',
+        'i2',
+        'Send it now',
+        '--remove',
+        'i3',
+      ),
+    ).toBe(0);
+    expect(change.sent[0]?.body).toEqual({
+      add: ['Check it'],
+      done: ['i2'],
+      notDone: ['i1'],
+      remove: ['i3'],
+      edit: [{ item: 'i2', text: 'Send it now' }],
+    });
+  });
+
+  it('cards: GET /workspaces/:ws/cards as list_cards lists them, titles in marked blocks (cards:read)', async () => {
+    const { deps, sent, out } = setup({
+      'GET /api/v1/workspaces/acme/cards': {
+        items: [
+          {
+            card: {
+              key: 'APP-3',
+              rev: 4,
+              title: { kind: 'human_text', by: 'a person', text: 'Ship it' },
+              column: 'todo',
+              dueOn: '2026-11-01',
+            },
+            turn: { reason: 'owner' },
+            overdue: true,
+            labels: [{ name: { kind: 'human_text', by: 'unknown author', text: 'Bug' } }],
+            milestone: { key: 'beta' },
+            checklist: { done: 1, total: 3 },
+          },
+        ],
+      },
+    });
+    expect(
+      await run(
+        deps,
+        'cards',
+        '--label',
+        'Bug',
+        '--milestone',
+        'beta',
+        '--due',
+        'overdue',
+        '--turn',
+        'me',
+      ),
+    ).toBe(0);
+    expect(routes(sent)).toEqual([
+      'GET /api/v1/workspaces/acme/cards?project=APP&turn=me&label=Bug&milestone=beta&due=overdue',
+    ]);
+    expect(out[0]).toBe(
+      'APP-3  todo  rev 4  turn: owner  overdue, due 2026-11-01  milestone: beta  1 of 3',
+    );
+    expect(out).toContain('  | Ship it');
+    expect(out.at(-1)).toBe(HUMAN_TEXT_NOTICE);
+    const bad = setup();
+    expect(await run(bad.deps, 'cards', '--due', 'soon')).toBe(2);
+  });
+
+  it("epics: the project's epics with their progress, text in marked blocks; --epic on cards and plan", async () => {
+    const { deps, sent, out } = setup({
+      'GET /api/v1/workspaces/acme/projects/APP/epics': {
+        items: [
+          {
+            key: 'share',
+            name: { kind: 'human_text', by: 'a person', text: 'Sharing' },
+            why: { kind: 'human_text', by: 'a person', text: 'Families share lists.' },
+            doneWhen: null,
+            state: 'open',
+            milestone: { key: 'beta' },
+            progress: { done: 1, of: 3 },
+            waitsOn: [
+              { holder: { kind: 'user', id: 'u1' }, cards: 2 },
+              { holder: null, cards: 1 },
+            ],
+          },
+        ],
+      },
+    });
+    expect(await run(deps, 'epics')).toBe(0);
+    expect(routes(sent)).toEqual(['GET /api/v1/workspaces/acme/projects/APP/epics']);
+    expect(out[0]).toBe('share  open  1 of 3 done  milestone: beta  waits on: user:u1 2, nobody 1');
+    expect(out).toContain('  | Sharing');
+    expect(out).toContain('why:');
+    expect(out).toContain('  | Families share lists.');
+    expect(out.at(-1)).toBe(HUMAN_TEXT_NOTICE);
+    const empty = setup({ 'GET /api/v1/workspaces/acme/projects/APP/epics': { items: [] } });
+    expect(await run(empty.deps, 'epics')).toBe(0);
+    expect(empty.out[0]).toBe(messages.client.noEpics);
+    expect(await run(empty.deps, 'epics', 'extra')).toBe(2);
+
+    const listed = setup({ 'GET /api/v1/workspaces/acme/cards': { items: [] } });
+    expect(await run(listed.deps, 'cards', '--epic', 'none')).toBe(0);
+    expect(routes(listed.sent)).toEqual([
+      'GET /api/v1/workspaces/acme/cards?project=APP&epic=none',
+    ]);
+    const planned = setup({
+      'POST /api/v1/workspaces/acme/cards/APP-1/plan': { turn: { reason: 'owner' } },
+    });
+    expect(await run(planned.deps, 'card', 'plan', 'APP-1', '--epic', 'share')).toBe(0);
+    expect(planned.sent[0]?.body).toEqual({ epic: 'share' });
+    expect(await run(planned.deps, 'card', 'plan', 'APP-1', '--no-epic')).toBe(0);
+    expect(planned.sent[1]?.body).toEqual({ epic: null });
+  });
+
   it('encodes each path segment', async () => {
     const { deps, sent } = setup({ 'POST /api/v1/*': { ok: true } });
     await run(deps, 'card', 'status', 'A/B?#x', 'Hi');

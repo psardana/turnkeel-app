@@ -1022,6 +1022,200 @@ async function cardCreate(argv: readonly string[], deps: ClientDeps, out: Out): 
   return 0;
 }
 
+/**
+ * `turnkeel card plan <key> …`: the card's dates, milestone and labels,
+ * as `plan_card` sets them (`POST /workspaces/:ws/cards/:key/plan`). `--start` is refused by
+ * the server while the Gantt is off. Needs `cards:write`.
+ */
+async function cardPlan(argv: readonly string[], deps: ClientDeps, out: Out): Promise<number> {
+  const flags = parseFlags(argv, {
+    values: ['due', 'start', 'milestone', 'label', 'unlabel', 'epic'],
+    switches: ['no-due', 'no-start', 'no-milestone', 'no-epic'],
+  });
+  const [key] = flags.positional;
+  if (!key) throw new CliError(messages.client.planUsage, 2);
+  const body: Record<string, unknown> = {};
+  if (one(flags, 'due') !== undefined) body.dueOn = one(flags, 'due');
+  if (flags.switches.has('no-due')) body.dueOn = null;
+  if (one(flags, 'start') !== undefined) body.startOn = one(flags, 'start');
+  if (flags.switches.has('no-start')) body.startOn = null;
+  if (one(flags, 'milestone') !== undefined) body.milestone = one(flags, 'milestone');
+  if (flags.switches.has('no-milestone')) body.milestone = null;
+  if (one(flags, 'epic') !== undefined) body.epic = one(flags, 'epic');
+  if (flags.switches.has('no-epic')) body.epic = null;
+  const add = flags.values.get('label') ?? [];
+  if (add.length > 0) body.addLabels = add;
+  const remove = flags.values.get('unlabel') ?? [];
+  if (remove.length > 0) body.removeLabels = remove;
+  if (Object.keys(body).length === 0) throw new CliError(messages.client.planUsage, 2);
+  const { api, config } = await connect(deps);
+  const answer = await api.post<{ turn: { reason: string } }>(
+    `${ws(config)}/cards/${seg(key)}/plan`,
+    body,
+  );
+  out(messages.client.planned(key, answer.turn.reason));
+  return 0;
+}
+
+/**
+ * `turnkeel card edit <key> --rev <n> [--title …] [--body …]`: a card's title or body, as
+ * `edit_card` changes them (`PATCH /workspaces/:ws/cards/:key`). The rev is the one
+ * `turnkeel cards` prints; a card that changed since is not written. Needs `cards:write`.
+ */
+async function cardEdit(argv: readonly string[], deps: ClientDeps, out: Out): Promise<number> {
+  const flags = parseFlags(argv, { values: ['rev', 'title', 'body'] });
+  const [key] = flags.positional;
+  const rev = Number(one(flags, 'rev'));
+  const title = one(flags, 'title');
+  const body = one(flags, 'body');
+  if (!key || flags.positional.length > 1 || !Number.isInteger(rev) || rev < 1) {
+    throw new CliError(messages.client.editUsage, 2);
+  }
+  if (title === undefined && body === undefined) throw new CliError(messages.client.editUsage, 2);
+  const { api, config } = await connect(deps);
+  const answer = await api.patch<{ card: { rev: number } }>(`${ws(config)}/cards/${seg(key)}`, {
+    rev,
+    ...(title === undefined ? {} : { title }),
+    ...(body === undefined ? {} : { body }),
+  });
+  out(messages.client.edited(key, answer.card.rev));
+  return 0;
+}
+
+/** `--edit <id> <text>` takes two words; the rest of the options one each. */
+function editPairs(argv: readonly string[]): {
+  rest: string[];
+  edits: { item: string; text: string }[];
+} {
+  const rest: string[] = [];
+  const edits: { item: string; text: string }[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    if (argv[index] === '--edit') {
+      const item = argv[index + 1];
+      const text = argv[index + 2];
+      if (item === undefined || text === undefined) {
+        throw new CliError(messages.client.checklistUsage, 2);
+      }
+      edits.push({ item, text });
+      index += 2;
+    } else rest.push(argv[index] ?? '');
+  }
+  return { rest, edits };
+}
+
+interface ChecklistAnswer {
+  key: string;
+  items: { id: string; text: unknown; done: boolean; doneAt: string | null }[];
+}
+
+/**
+ * `turnkeel card checklist <key> …`. Without options it prints the
+ * checklist with each item's id; with them it changes it as `update_checklist` does. The
+ * items' text is printed in marked blocks of human text. Needs `cards:read`, and
+ * `cards:write` to change it.
+ */
+async function cardChecklist(argv: readonly string[], deps: ClientDeps, out: Out): Promise<number> {
+  const { rest, edits } = editPairs(argv);
+  const flags = parseFlags(rest, { values: ['add', 'done', 'undo', 'remove'] });
+  const [key] = flags.positional;
+  if (!key) throw new CliError(messages.client.checklistUsage, 2);
+  const body: Record<string, unknown> = {};
+  const list = (name: string) => flags.values.get(name) ?? [];
+  if (list('add').length > 0) body.add = list('add');
+  if (list('done').length > 0) body.done = list('done');
+  if (list('undo').length > 0) body.notDone = list('undo');
+  if (list('remove').length > 0) body.remove = list('remove');
+  if (edits.length > 0) body.edit = edits;
+  const { api, config } = await connect(deps);
+  const path = `${ws(config)}/cards/${seg(key)}/checklist`;
+  const answer =
+    Object.keys(body).length === 0
+      ? await api.get<ChecklistAnswer>(path)
+      : await api.post<ChecklistAnswer>(path, body);
+  if (answer.items.length === 0) {
+    out([messages.client.checklistEmpty(answer.key), ...closing]);
+    return 0;
+  }
+  const done = answer.items.filter((item) => item.done).length;
+  const lines = [messages.client.checklistHead(answer.key, done, answer.items.length)];
+  for (const item of answer.items) {
+    lines.push(`[${item.done ? 'x' : ' '}] ${item.id}`, ...field(item.text));
+  }
+  out([...lines, ...closing]);
+  return 0;
+}
+
+interface ListedCard {
+  card: { key: string; rev: number; title: unknown; column: string; dueOn: string | null };
+  turn: { reason: string };
+  overdue: boolean;
+  labels: { name: unknown }[];
+  milestone: { key: string } | null;
+  /** Its epic; a server before epics sends none. */
+  epic?: { key: string } | null;
+  checklist: { done: number; total: number };
+}
+
+/**
+ * `turnkeel cards [--turn <who>] [--label <name>]… [--milestone <key>] [--due …]`: the
+ * project's open cards as `list_cards` lists them, with their due dates,
+ * labels and milestones, the titles in marked blocks. Needs `cards:read`.
+ */
+async function cards(argv: readonly string[], deps: ClientDeps, out: Out): Promise<number> {
+  const flags = parseFlags(argv, { values: ['turn', 'label', 'milestone', 'due', 'epic'] });
+  if (flags.positional.length > 0) throw new CliError(messages.client.cardsUsage, 2);
+  const due = one(flags, 'due');
+  if (due !== undefined && !['overdue', 'today', 'week', 'none', 'any'].includes(due)) {
+    throw new CliError(messages.client.cardsUsage, 2);
+  }
+  const { api, config } = await connect(deps);
+  const query = new URLSearchParams({ project: config.project });
+  if (one(flags, 'turn') !== undefined) query.set('turn', one(flags, 'turn') ?? '');
+  for (const name of flags.values.get('label') ?? []) query.append('label', name);
+  if (one(flags, 'milestone') !== undefined) query.set('milestone', one(flags, 'milestone') ?? '');
+  if (due !== undefined) query.set('due', due);
+  if (one(flags, 'epic') !== undefined) query.set('epic', one(flags, 'epic') ?? '');
+  const answer = await api.get<{ items: ListedCard[] }>(`${ws(config)}/cards?${query.toString()}`);
+  const open = answer.items.filter((item) => item.card.column !== 'done');
+  if (open.length === 0) {
+    out([messages.client.noCards, ...closing]);
+    return 0;
+  }
+  const lines: string[] = [];
+  for (const item of open) {
+    const facts = [
+      item.card.key,
+      item.card.column,
+      `rev ${item.card.rev}`,
+      `turn: ${item.turn.reason}`,
+      item.card.dueOn === null
+        ? null
+        : `${item.overdue ? 'overdue, due' : 'due'} ${item.card.dueOn}`,
+      item.milestone === null ? null : `milestone: ${item.milestone.key}`,
+      item.epic === null || item.epic === undefined ? null : `epic: ${item.epic.key}`,
+      item.checklist.total === 0 ? null : `${item.checklist.done} of ${item.checklist.total}`,
+    ].filter((fact): fact is string => fact !== null);
+    lines.push(facts.join('  '), ...field(item.card.title));
+    for (const tag of item.labels) lines.push(...labelled('label', tag.name));
+    lines.push('');
+  }
+  out([...lines, ...closing]);
+  return 0;
+}
+
+// --- Epics ----------------------------------------------------------------
+
+interface ListedEpic {
+  key: string;
+  name: unknown;
+  why: unknown;
+  doneWhen: unknown;
+  state: string;
+  milestone: { key: string } | null;
+  progress: { done: number; of: number };
+  waitsOn: { holder: { kind: string; id: string } | null; cards: number }[];
+}
+
 // --- Gates ---------------------------------------------------------------------------------
 
 /** `turnkeel gate check <key> --pass | --fail --evidence <text>`. */
