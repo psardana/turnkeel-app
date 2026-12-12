@@ -62,14 +62,21 @@ import {
 import { formatDateTime, formatDay, formatDate, formatTime } from '@/lib/dates';
 import { placeOfCard, type Place } from '@/lib/drop';
 import { holderOfRef, holderOfTurn, namesOf, type Names } from '@/lib/holders';
+import { createRule, planningAbilities, planningKeys, planningOf, planQuery } from '@/lib/planning';
 import { fetchEvents, keys } from '@/lib/queries';
 import { toastFailure } from '@/lib/toast';
 import { useWidth } from '@/lib/use-width';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
+import { Checklist } from './checklist';
+import { MoreEntries, MoreMenu, moreItems, type MoreItem } from './more-menu';
 import { MoveToMenu } from './move-menu';
 import { useMoveRunner } from './move-runner';
+import { PlanFields, type CardPlanning } from './plan-fields';
+import { RepeatDialog } from './repeat-dialog';
 import { StatusBox } from './status-box';
+import { TimeDialog } from './time-dialog';
+import { TimeSection, useTimeWrites } from './time-section';
 import { useSavedText, type SaveState } from './use-saved-text';
 import { WaitingDialog } from './waiting-dialog';
 
