@@ -206,6 +206,15 @@ export interface MilestoneResource extends ProjectResource {
   readonly launch?: boolean;
 }
 
+/**
+ * `agent.manage`. `optInScopes` is true when the token being made names an opt-in scope,
+ * which only an Owner gives.
+ */
+export interface AgentManageResource {
+  readonly workspaceId: string;
+  readonly optInScopes?: boolean;
+}
+
 interface SpecialResources {
   'workspace.create': ServerResource;
   'workspace.read': { readonly workspaceId: string };

@@ -18,6 +18,14 @@ import {
 import { agentSessionsRepository } from './sessions.js';
 import { assistantCallsRepository, assistantSettingsRepository } from './assistant.js';
 import { connectorInstallsRepository, listingsRepository } from './launch.js';
+import {
+  checklistRepository,
+  labelsRepository,
+  milestonesRepository,
+  recurrenceRulesRepository,
+  savedViewsRepository,
+  timeEntriesRepository,
+} from './planning.js';
 
 /**
  * The repositories of one workspace. This is the only way to reach them, and it
@@ -101,6 +109,24 @@ export function repositories(executor: Executor, scope: WorkspaceScope) {
 export type Repositories = ReturnType<typeof repositories>;
 
 export type { AgentPatch, NewAgentToken } from './agents.js';
+export type {
+  CardFilter,
+  CardPatch,
+  CardPlanPatch,
+  NewCard,
+  NewStatusLine,
+  WaitingForValue,
+} from './cards.js';
+export type {
+  ChecklistItemPatch,
+  MilestonePatch,
+  NewChecklistItem,
+  NewMilestone,
+  NewRecurrenceRule,
+  NewSavedView,
+  NewTimeEntry,
+  RecurrenceRulePatch,
+} from './planning.js';
 export type { EventFilter } from './events.js';
 export type { NewInvitation } from './invitations.js';
 export type { MemberWithUser, ProjectMemberWithUser } from './members.js';
