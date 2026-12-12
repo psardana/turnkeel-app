@@ -26,6 +26,12 @@ import {
   type TurnLine,
 } from '@turnkeel/protocol';
 import type { Directory } from './directory.js';
+import {
+  checklistItemForAgent,
+  epicBriefForAgent,
+  labelTagForAgent,
+  milestoneBriefForAgent,
+} from './present-planning.js';
 
 /**
  * Human text as it reaches an agent token. Services build every answer
