@@ -77,6 +77,20 @@ import { assertDraftUsable } from './assistant.js';
 import { loadDirectory, type Directory } from './directory.js';
 import { boardForAgent, cardForAgent, cardViewForAgent, Labels } from './present.js';
 import { liveWorkspace } from './workspaces.js';
+import {
+  assertCardLabels,
+  labelTagsOf,
+  milestoneOf,
+  planNamesOf,
+  epicOf,
+  presentCard,
+  requireFeature,
+  resolveLabels,
+  resolveMilestone,
+  resolveEpic,
+  tilePlanOf,
+  workspaceDay,
+} from './plan-refs.js';
 
 /**
  * Cards, their status lines and the Board. Every write runs in one
@@ -392,6 +406,9 @@ export async function boardFilterOf(
   }
   return filter;
 }
+
+/** An id no row has, for a filter that names nothing. */
+const NO_ID = '00000000-0000-0000-0000-000000000000';
 
 /** The caller as a ref: a person or an agent. The system calls no route. */
 export function viewerRef(ctx: ServiceContext): Ref {
@@ -1154,6 +1171,78 @@ export async function archiveCard(
 export interface MinimalArchiveAnswer {
   card: { id: string; key: string; archivedAt: string | null };
   changed: 'archived';
+}
+
+/**
+ * Adds checklist items with these texts at the end of a card's checklist, in their order,
+ * refusing a 51st item. The texts keep the author marker given.
+ */
+export async function addChecklistTexts(
+  repos: Repositories,
+  cardId: string,
+  texts: readonly string[],
+  marker: AuthorMarker,
+  stamp: Stamp,
+  after?: string,
+): Promise<ChecklistItemRow[]> {
+  if (texts.length === 0) return [];
+  const current = await repos.checklist.listForCard(cardId);
+  if (current.length + texts.length > CHECKLIST_ITEMS_MAX) {
+    throw new HttpError(
+      'unprocessable',
+      messages.planning.tooManyItems(CHECKLIST_ITEMS_MAX),
+      'R82',
+    );
+  }
+  const place = (items: readonly ChecklistItemRow[]) => {
+    let low: string | null = items.at(-1)?.rank ?? null;
+    let high: string | null = null;
+    if (after !== undefined) {
+      const index = items.findIndex((item) => item.id === after.toLowerCase());
+      if (index < 0) throw new HttpError('unprocessable', messages.planning.itemOfOtherCard);
+      low = items[index]!.rank;
+      high = items[index + 1]?.rank ?? null;
+    }
+    const ranks: string[] = [];
+    for (let index = 0; index < texts.length; index += 1) {
+      const rank = low !== null && low === high ? null : rankBetween(low, high);
+      if (rank === null || rank.length > RANK_MAX_LENGTH) return null;
+      ranks.push(rank);
+      low = rank;
+    }
+    return ranks;
+  };
+  // No room, or two items share a rank: the card's items are spread again first, as a
+  // project's cards are.
+  const ranks = place(current) ?? place(await spreadChecklist(repos, current, stamp));
+  if (ranks === null) throw new Error('The checklist was spread and still has no room.');
+  return repos.checklist.create(
+    texts.map((text, index) => ({ cardId, text, rank: ranks[index]!, textBy: marker })),
+    stamp,
+  );
+}
+
+/**
+ * Gives a card's checklist items short ranks again, evenly spread in the order they have
+ * (`spreadRanks`), and returns them so. A checklist holds at most 50 items, so this is a
+ * few writes at most, inside the write that needed the room.
+ */
+export async function spreadChecklist(
+  repos: Repositories,
+  items: readonly ChecklistItemRow[],
+  stamp: Stamp,
+): Promise<ChecklistItemRow[]> {
+  const spread = spreadRanks(items.length);
+  const result: ChecklistItemRow[] = [];
+  for (const [index, item] of items.entries()) {
+    const rank = spread[index]!;
+    result.push(
+      rank === item.rank
+        ? item
+        : ((await repos.checklist.update(item.id, { rank }, stamp)) ?? { ...item, rank }),
+    );
+  }
+  return result;
 }
 
 /** Before the kept answer of `POST .../projects/:p/cards` is given again: `card.create` now. */

@@ -55,6 +55,7 @@ import { projectOfCall } from './keys.js';
 import { assertLiveProject, openPlace } from './places.js';
 import { Labels } from './present.js';
 import { buildViewForAgent, feedbackForAgent } from './present-items.js';
+import { resolveMilestone } from './plan-refs.js';
 
 /*
  * Builds, their features and steps, and the feedback on them. The back
