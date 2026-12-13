@@ -1,6 +1,7 @@
 import type { BoardCard, Ref } from '@turnkeel/protocol';
 import type { ReactNode } from 'react';
 import { HolderMark } from '@/components/holder-mark';
+import { ChecklistCount, DueMark, LabelTag } from '@/components/planning-tags';
 import { Badge } from '@/components/ui/badge';
 import { formatDateTime, formatDay } from '@/lib/dates';
 import { holderOfTurn, waits, type Names } from '@/lib/holders';

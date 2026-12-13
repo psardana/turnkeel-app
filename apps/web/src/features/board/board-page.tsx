@@ -1,7 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link, Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { HolderMark } from '@/components/holder-mark';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingRows,
+  PageHeader,
+  useDocumentTitle,
+} from '@/components/states';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -15,22 +23,47 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { CardView } from '@/features/card/card-view';
 import { useMoveRunner } from '@/features/card/move-runner';
 import { useSession, useWorkspace } from '@/features/session/session';
+import { queryOfSearch, viewsShown } from '@/lib/board-views';
 import { boardQuery, cardIdQuery, peopleQuery } from '@/lib/cards';
 import { usePhone, useMediaQuery } from '@/lib/media';
 import { cardAbilities, canOpenProject } from '@/lib/permissions';
+import { planningAbilities, planningOf, planQuery, savedViewsQuery, todayIn } from '@/lib/planning';
 import { projectsQuery } from '@/lib/queries';
 import { useSheetTitleFocus } from '@/lib/return-focus';
 import { namesOf } from '@/lib/holders';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
 import { BoardGrid } from './board-grid';
+import { PlanningFilters } from './filters';
 import { keysOf, type BoardContext } from './model';
 import { NewCardDialog } from './new-card-dialog';
 import { PhoneBoard } from './phone-board';
+import { OpenView, ViewsMenu, type SavedViewsContext } from './saved-views';
+import { boardViewRoutes, filtersOf, hasFilter, type BoardSearch } from './search';
+import { takeBoardHeadingFocus, ViewSwitch } from './view-switch';
+import { CalendarView } from './views/calendar-view';
+import type { ViewContext } from './views/common';
+import { GanttView } from './views/gantt-view';
+import { TimelineView } from './views/timeline-view';
+
+/** Lanes, the Board itself. */
+export function LanesPage() {
+  return <BoardPage view="lanes" />;
+}
+
+/** The Calendar. */
+export function CalendarPage() {
+  return <BoardPage view="calendar" />;
+}
 
 /** The Timeline. */
 export function TimelinePage() {
   return <BoardPage view="timeline" />;
+}
+
+/** The Gantt, while the workspace's switch is on. */
+export function GanttPage() {
+  return <BoardPage view="gantt" />;
 }
 
 /**
@@ -133,11 +166,36 @@ function ProjectBoard({
   const viewer: Ref = useMemo(() => ({ kind: 'user', id: me.user.id }), [me.user.id]);
   const projects = useQuery(projectsQuery(workspace.slug));
   const projectRow = projects.data?.find((row) => row.key.toUpperCase() === project);
+  const workspaceId = workspace.entry.workspace.id;
+  const projectId = projectRow?.id ?? '00000000-0000-0000-0000-000000000000';
+  const can = cardAbilities(me, workspaceId, projectId);
+  const planning = planningAbilities(me, workspaceId, projectId);
+  const switches = planningOf(me, workspaceId);
   const board = useQuery(boardQuery(workspace.slug, project, search));
+  // The Board without filters: what the project has to filter by, and the cards the
+  // other views name. With no filter set it is the same query as Lanes.
+  const whole = useQuery(boardQuery(workspace.slug, project, {}));
+  const plan = useQuery({
+    ...planQuery(workspace.slug, project),
+    enabled: projectRow !== undefined,
+  });
+  // Saved views are read and offered only while their switch is on.
+  const saved = useQuery({
+    ...savedViewsQuery(workspace.slug, project),
+    enabled: projectRow !== undefined && switches.savedViews,
+  });
   const people = useQuery({
     ...peopleQuery(workspace.slug, null),
     enabled: projectRow ? can.readPeople : true,
   });
+  const keys = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const one of [whole.data, board.data]) {
+      if (one) for (const [id, key] of keysOf(one)) map.set(id, key);
+    }
+    return map;
+  }, [board.data, whole.data]);
+  const wholeCards = useMemo(() => cardsById(whole.data), [whole.data]);
   const runner = useMoveRunner({ viewer, parties: people.data?.parties ?? [] });
 
   // A card that waits until a date returns to its owner with nothing written, so the
@@ -185,6 +243,7 @@ function ProjectBoard({
   }, [openKey, setSearch]);
 
   const names = useMemo(() => namesOf(people.data), [people.data]);
+  const keyOf = useCallback((id: string) => keys.get(id) ?? null, [keys]);
   const context: BoardContext | null = board.data
     ? {
         board: board.data,
@@ -200,6 +259,34 @@ function ProjectBoard({
         run: runner.run,
       }
     : null;
+  const viewContext: ViewContext = {
+    slug: workspace.slug,
+    project,
+    view,
+    search,
+    setSearch,
+    query: queryOfSearch(search),
+    viewer,
+    names,
+    keyOf,
+    boardCard: (id) => wholeCards.get(id.toLowerCase()),
+    can: planning,
+    today: todayIn(workspace.entry.workspace.timeZone),
+    narrow: !wide || openKey !== null,
+    phone,
+    openKey,
+  };
+  const savedContext: SavedViewsContext = {
+    slug: workspace.slug,
+    project,
+    view,
+    search,
+    views: switches.savedViews ? (saved.data?.items ?? []) : [],
+    plan: plan.data,
+    userId: me.user.id,
+    shareViews: planning.shareViews,
+    gantt: switches.gantt,
+  };
 
   const filtered = hasFilter(search);
   const head = (
