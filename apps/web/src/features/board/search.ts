@@ -8,6 +8,7 @@ import {
   type BoardView,
   type DueFilter,
 } from '@turnkeel/protocol';
+import { isDateOnly } from '@/lib/dates';
 
 /**
  * The Board's URL, since filters are part of the URL: the project by its key, the
@@ -46,6 +47,14 @@ export interface BoardSearch {
 }
 
 export const boardLayouts = ['month', 'list', 'chart', 'table'] as const;
+
+export type BoardLayout = (typeof boardLayouts)[number];
+
+export const ganttZooms = ['week', 'month'] as const;
+
+export type GanttZoom = (typeof ganttZooms)[number];
+
+const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /** Reads the URL. A value that does not fit is left out, never an error. */
 export function parseBoardSearch(search: Record<string, unknown>): BoardSearch {
@@ -105,6 +114,12 @@ export function parseBoardSearch(search: Record<string, unknown>): BoardSearch {
   return result;
 }
 
+/** The filters every view of the Board takes, as a URL holds them. */
+export type BoardFilterSearch = Pick<
+  BoardSearch,
+  'project' | 'q' | 'owner' | 'label' | 'milestone' | 'due' | 'epic' | 'by'
+>;
+
 /**
  * What the view switch keeps when it moves to another view: the project and the filters,
  * and Group by epic, which only Lanes draws.
@@ -126,5 +141,39 @@ export function filtersOf(search: BoardSearch): BoardFilterSearch {
   }
   return result;
 }
+
+/** Whether a filter beyond the project is set: the Views menu then offers to save it. */
+export function hasFilter(search: BoardSearch): boolean {
+  return (
+    search.q !== undefined ||
+    search.owner !== undefined ||
+    search.label !== undefined ||
+    search.milestone !== undefined ||
+    search.due !== undefined ||
+    search.epic !== undefined ||
+    search.by !== undefined
+  );
+}
+
+/** The chosen label ids, from `label`. */
+export const labelIdsOf = (search: BoardSearch): string[] =>
+  search.label === undefined ? [] : search.label.split(',');
+
+/** `label` for a list of ids, or nothing for none. */
+export const labelParam = (ids: readonly string[]): string | undefined =>
+  ids.length === 0 ? undefined : ids.join(',');
+
+/** The route of each view of the Board. */
+export const boardViewRoutes = {
+  lanes: '/w/$ws/board',
+  calendar: '/w/$ws/board/calendar',
+  timeline: '/w/$ws/board/timeline',
+  gantt: '/w/$ws/board/gantt',
+} as const satisfies Record<BoardView, string>;
+
+export type BoardViewRoute = (typeof boardViewRoutes)[BoardView];
+
+/** The Epics page of the Board, beside its views. */
+export const epicsRoute = '/w/$ws/board/epics';
 
 export { boardViews };
