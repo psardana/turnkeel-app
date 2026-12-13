@@ -12,6 +12,7 @@ import { api, seg } from '@/lib/api';
 import { fieldErrors, refusal } from '@/lib/form-errors';
 import { keys, serverQuery } from '@/lib/queries';
 import { messages } from '@/messages';
+import { PlanningSettings } from './planning-settings';
 import { UnverifiedSignInNote } from './unverified-sign-in';
 
 type SettingsField = 'name' | 'slug';
