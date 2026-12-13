@@ -2735,6 +2735,87 @@ export const messages = {
       name === null ? 'The build is in no milestone now.' : `The build is in ${name} now.`,
   },
 
+  /** The Board's view switch, its planning filters, its other views and saved views. */
+  // Epics: the Epics page, Group by epic, the field.
+  epics: {
+    view: 'Epics',
+    what: 'The epics',
+    intro:
+      'An epic is a bigger idea of the project. Its cards serve it; it says why it matters and when it is done.',
+    newEpic: 'New epic',
+    emptyTitle: 'No epics yet',
+    emptyBody: 'An epic is a bigger idea the cards of the project serve.',
+    emptyBodyWriter:
+      'An epic is a bigger idea the cards of the project serve. Make one with New epic, then put cards into it from a card.',
+    states: {
+      proposed: 'Proposed',
+      open: 'Open',
+      done: 'Done',
+      dropped: 'Dropped',
+    } as Record<'proposed' | 'open' | 'done' | 'dropped', string>,
+    proposedBy: 'Proposed by',
+    proposedLine: 'An agent proposed this epic. Accept it to make it open, or drop it.',
+    accept: 'Accept',
+    drop: 'Drop',
+    accepted: (name: string) => `Accepted the epic ${name}.`,
+    droppedNow: (name: string) => `Dropped the epic ${name}.`,
+    why: 'Why',
+    doneWhen: 'Done when',
+    aimsAt: (name: string, date: string) => `Aims at ${name}, ${date}`,
+    progress: (done: number, of: number) =>
+      of === 0 ? 'No cards yet' : `${done} of ${plural(of, 'card', 'cards')} done`,
+    waitsOn: 'Waiting on',
+    nobodyWaits: 'No open card',
+    cardCount: (count: number) => plural(count, 'card', 'cards'),
+    showCards: 'Show its cards',
+    showCardsOf: (name: string) => `Show the cards of ${name} on the Board`,
+    options: (name: string) => `Options for ${name}`,
+    edit: 'Edit…',
+    markDone: 'Mark done',
+    reopen: 'Reopen',
+    dropOpen: 'Drop',
+    remove: 'Remove…',
+    closed: (count: number) => `Done and dropped, ${count}`,
+    stateNow: (name: string, state: string) => `${name} is ${state.toLowerCase()} now.`,
+    dialog: {
+      newTitle: 'New epic',
+      editTitle: 'Edit epic',
+      name: 'Name',
+      key: 'Key',
+      keyHint: 'Lower-case letters, digits and hyphens. Agents and the CLI name the epic by it.',
+      why: 'Why',
+      whyHint: 'The bigger idea, in your words.',
+      doneWhen: 'Done when',
+      milestone: 'Target milestone',
+      noMilestone: 'No milestone',
+      create: 'Make epic',
+      save: 'Save',
+      needKey: 'Use 2 to 40 lower-case letters, digits and single hyphens, and not none.',
+    },
+    made: (name: string) => `Made the epic ${name}.`,
+    saved: (name: string) => `Saved the epic ${name}.`,
+    removeTitle: (name: string) => `Remove the epic ${name}?`,
+    removeBody: (cards: number) =>
+      cards === 0
+        ? 'No card is in it. The epic goes from the Epics page.'
+        : `It is taken off ${plural(cards, 'card', 'cards')}. The cards stay.`,
+    removeConfirm: 'Remove epic',
+    removed: (name: string) => `Removed the epic ${name}.`,
+    // The Board
+    group: 'Group by epic',
+    filter: 'Epic',
+    filterNow: (name: string) => `Epic: ${name}`,
+    allEpics: 'All epics',
+    noEpic: 'No epic',
+    section: (name: string) => name,
+    sectionCount: (count: number) => `${count} open`,
+    columns: { todo: 'To do', doing: 'In progress', done: 'Done' },
+    nothingOpen: 'Nothing open.',
+    // The open card
+    field: 'Epic',
+    fieldValue: (name: string) => `Epic: ${name}`,
+  },
+
   pwa: {
     name: 'Turnkeel',
     shortName: 'Turnkeel',

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { HolderMark } from '@/components/holder-mark';
+import { MilestoneMark } from '@/components/planning-tags';
 import { EmptyState, ErrorState, LoadingRows, useDocumentTitle } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useSession, useWorkspace } from '@/features/session/session';

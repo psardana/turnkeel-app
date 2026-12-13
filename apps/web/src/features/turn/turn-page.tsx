@@ -23,6 +23,7 @@ import {
   type Ref as ReactRef,
 } from 'react';
 import { HolderMark, holderName, type Holder } from '@/components/holder-mark';
+import { DueMark } from '@/components/planning-tags';
 import { EmptyState, ErrorState, LoadingRows, useDocumentTitle } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import {
@@ -55,6 +56,7 @@ import {
   type Names,
 } from '@/lib/holders';
 import { usePhone, useMediaQuery } from '@/lib/media';
+import { dueText } from '@/lib/planning';
 import { takeViewHeadingFocus, useSheetTitleFocus } from '@/lib/return-focus';
 import { projectsQuery } from '@/lib/queries';
 import { buildHolders, buildQuery, buildsQuery } from '@/lib/testing';

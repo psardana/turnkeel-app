@@ -17,6 +17,7 @@ import { ErrorState, LoadingRows } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MilestoneMark } from '@/components/planning-tags';
 import { describeEvent } from '@/features/activity/describe';
 import { useSession, useWorkspace } from '@/features/session/session';
 import { errorMessage } from '@/lib/api';
@@ -37,6 +38,7 @@ import { fetchEvents, keys, projectsQuery } from '@/lib/queries';
 import { toastFailure } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
+import { useMilestones } from './milestones';
 
 /** A gate's state as a state tag: an icon and a word, never a colour alone. */
 export function GateStateTag({ state, className }: { state: GateState; className?: string }) {
@@ -114,6 +116,11 @@ export function GateView({
   const viewer: Ref = { kind: 'user', id: me.user.id };
   // The project's repository, for the link to the source file.
   const projects = useQuery(projectsQuery(workspace.slug));
+  const project = projects.data?.find((one) => one.id === gate.projectId);
+  const repoUrl = project?.repoUrl ?? null;
+  // The name of the gate's milestone, from its file.
+  const milestones = useMilestones(workspace.slug, gate.milestoneId !== null ? project?.key : null);
+  const milestone = milestones.nameOf(gate.milestoneId);
   const sourceUrl = sourceFileUrl(repoUrl, gate.sourceFile);
   const Heading = level;
   const ownTitleId = useId();

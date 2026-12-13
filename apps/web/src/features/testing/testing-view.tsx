@@ -54,6 +54,7 @@ import { toastFailure } from '@/lib/toast';
 import { useWidth } from '@/lib/use-width';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
+import { BuildMilestone } from './build-milestone';
 import { NoteBox } from './note-box';
 import { useSummarise } from './summarise';
 import { TestersDialog } from './testers-dialog';
