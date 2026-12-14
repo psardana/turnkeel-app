@@ -3,6 +3,7 @@ import { cardColumns, cardKeySchema } from './card.js';
 import { agentText, noticeField, personText, type TextKinds } from './human-text.js';
 import { dateSchema, idSchema, timestampSchema } from './ids.js';
 import { labelTagOf, milestoneKeySchema, viewQuerySchema } from './planning.js';
+import { postStatuses } from './post-status.js';
 import { turnSchema } from './turn.js';
 
 /*
@@ -82,6 +83,10 @@ function planPostOf<Always extends z.ZodType, Marked extends z.ZodType>(
     turn: turnSchema,
   });
 }
+
+export const planPostSchema = planPostOf(personText);
+
+export type PlanPost = z.infer<typeof planPostSchema>;
 
 /** The filters every view takes, as the Board's. */
 export const planViewQuerySchema = z.strictObject({
