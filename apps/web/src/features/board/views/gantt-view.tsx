@@ -24,6 +24,7 @@ import { HolderMark, holderName } from '@/components/holder-mark';
 import { DueMark } from '@/components/planning-tags';
 import { EmptyState, ErrorState, LoadingRows } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { ApiError, errorMessage } from '@/lib/api';
 import {
   arrowPath,
   arrowsOf,
@@ -44,6 +45,7 @@ import {
 } from '@/lib/board-views';
 import { formatDate } from '@/lib/dates';
 import { ganttQuery, planCard, planningKeys } from '@/lib/planning';
+import { keys, meQuery } from '@/lib/queries';
 import { toastFailure } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
