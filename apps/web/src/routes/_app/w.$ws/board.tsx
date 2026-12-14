@@ -1,4 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { LanesPage } from '@/features/board/board-page';
+import { guardBoard } from '@/features/board/route-guard';
 import { parseBoardSearch } from '@/features/board/search';
 
 /**

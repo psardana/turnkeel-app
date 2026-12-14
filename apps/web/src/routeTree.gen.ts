@@ -89,6 +89,21 @@ const AppWWsTurnRoute = AppWWsTurnRouteImport.update({
   path: '/turn',
   getParentRoute: () => AppWWsRoute,
 } as any)
+const AppWWsBoardCalendarRoute = AppWWsBoardCalendarRouteImport.update({
+  id: '/board_/calendar',
+  path: '/board/calendar',
+  getParentRoute: () => AppWWsRoute,
+} as any)
+const AppWWsBoardGanttRoute = AppWWsBoardGanttRouteImport.update({
+  id: '/board_/gantt',
+  path: '/board/gantt',
+  getParentRoute: () => AppWWsRoute,
+} as any)
+const AppWWsBoardTimelineRoute = AppWWsBoardTimelineRouteImport.update({
+  id: '/board_/timeline',
+  path: '/board/timeline',
+  getParentRoute: () => AppWWsRoute,
+} as any)
 const AppWWsSettingsIndexRoute = AppWWsSettingsIndexRouteImport.update({
   id: '/',
   path: '/',
