@@ -154,6 +154,7 @@ export type {
   NewListingRow,
 } from './launch.js';
 export { manualInstallValues } from './launch.js';
+export type { NewPost, PostPatch } from './posts.js';
 export type {
   DocBriefRow,
   DocRow,
