@@ -249,6 +249,25 @@ export {
   type RuleOfDates,
 } from './planning.js';
 export {
+  draftSourceOf,
+  editResetsApproval,
+  moveClearsApproval,
+  postAsk,
+  postChanges,
+  postEditable,
+  postMoveActions,
+  postMoveTarget,
+  postTurn,
+  readyToSend,
+  sentByJob,
+  sentFields,
+  unpostAllowed,
+  type PostFields,
+  type PostForMove,
+  type PostForTurn,
+  type PostMove,
+} from './posts.js';
+export {
   eventMatches,
   isRunMissed,
   isRunOpen,

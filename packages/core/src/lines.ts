@@ -45,6 +45,7 @@ import {
 import type { Action } from './actions.js';
 import { newForPerson, readableReplies } from './new-labels.js';
 import { isCardOverdue } from './planning.js';
+import { postAsk, postTurn, type PostForTurn } from './posts.js';
 
 /** What a Card line needs of a card, besides what its turn needs (the table of lines). */
 export interface CardForLine extends CardForTurn {
@@ -147,6 +148,17 @@ export interface PostLineItem extends PostForTurn {
   readonly approvedAt: string | null;
   /** The agent that approved it on the word of `approvedBy`: the line's who. */
   readonly approvedAgentId?: string | null;
+}
+
+/** A decision as a Decision line needs it. Null `projectId`: the workspace's. */
+export interface DecisionLineItem {
+  readonly id: string;
+  readonly projectId: string | null;
+  readonly title: string;
+  readonly words: string;
+  readonly status: DecisionStatus;
+  readonly recordedBy: PrincipalRef;
+  readonly createdAt: string;
 }
 
 /** A gate as a Gate line needs it. */
