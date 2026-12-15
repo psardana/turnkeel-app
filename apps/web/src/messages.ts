@@ -3358,6 +3358,111 @@ export const messages = {
     openInReview: 'Open in Marketing',
   },
 
+  /** The Decisions log. */
+  /** Analytics, a section of Marketing. */
+  analytics: {
+    title: 'Analytics',
+    what: 'The figures',
+    intro:
+      'Clicks and sign-ups that agents and people report for each post, per channel and per post, and each channel’s followers. Only what was measured; nothing is estimated.',
+    dates: 'Dates',
+    lastDays: (days: number) => `Last ${days} days`,
+    chooseDates: 'Choose dates',
+    from: 'From',
+    to: 'To',
+    channel: 'Channel',
+    allChannels: 'All channels',
+    postsSent: 'Posts sent',
+    postsSentNote: 'From the queue, posted in these days',
+    clicks: 'Clicks',
+    signups: 'Sign-ups',
+    followers: 'Followers',
+    followersOn: (channel: string, line: string) => `Followers on ${channel}: ${line}`,
+    per100: 'Sign-ups per 100 clicks',
+    per100Note: 'Only over posts where both were measured',
+    noFiguresYet: 'No figures yet',
+    actualFrom: (names: readonly string[], time: string) =>
+      `Actual · from ${names.join(', ')}, last reported ${time}`,
+    clicksByDay: 'Clicks by day',
+    clicksByDayNote: 'A bar per day. A dot marks a day a post went out.',
+    dayLine: (day: string, clicks: number | null, sent: number) =>
+      `${day}: ${clicks === null ? 'no figure' : `${clicks.toLocaleString()} clicks`}${
+        sent > 0 ? `, ${sent === 1 ? '1 post' : `${sent} posts`} sent` : ''
+      }`,
+    noClicksYet: 'No clicks reported for these days.',
+    byChannel: 'By channel',
+    sentColumn: 'Sent',
+    best: 'Posts that did best',
+    bestHint: 'Most sign-ups first, then most clicks.',
+    noBest: 'No post has figures for these days.',
+    whereFrom: 'Where figures come from',
+    whereFromText:
+      'An agent reports clicks or sign-ups for a post’s key with report_signals or turnkeel signal add, or a person adds them. An agent can also report a post’s views, likes, comments and shares, shown on the post in Posts, and a channel’s followers, shown here as the newest count up to the last day. A connection to Instagram, Threads, X, YouTube or TikTok reports its followers too, under that channel; where both report, the count measured last is shown. No analytics connector reports clicks or sign-ups yet.',
+    noProjectsBody: 'Analytics shows the posts of a project you may read.',
+    /** The App section. */
+    app: {
+      title: 'App',
+      what: 'The app’s figures',
+      intro:
+        'What the app reports about its own use, one reading a day, over the dates above. The channel does not apply. Day counts add up over the days; totals, rolling counts and rates do not.',
+      none: 'The app reported nothing for these days.',
+      groups: {
+        activation: 'Activation',
+        accounts: 'Accounts',
+        saves: 'Saves',
+        processing: 'Processing',
+        use: 'Use',
+        sharing: 'Sharing',
+        decide: 'Decide',
+        pro: 'Pro trials',
+        other: 'Other',
+      } satisfies Record<AppMetricGroup, string>,
+      /** The name of each key of the table; a key not here is shown as it is. */
+      names: {
+        'app.activation.first-save-24h': 'First save within 24 hours',
+        'app.activation.three-saves-7d': 'Three saves within 7 days',
+        'app.accounts.total': 'Accounts',
+        'app.accounts.new': 'New accounts',
+        'app.accounts.deleted': 'Accounts deleted',
+        'app.active.day': 'Active accounts a day',
+        'app.active.week': 'Active in the last 7 days',
+        'app.saves.total': 'Saves',
+        'app.saves.instagram': 'From Instagram',
+        'app.saves.tiktok': 'From TikTok',
+        'app.saves.youtube': 'From YouTube',
+        'app.saves.x': 'From X',
+        'app.saves.reddit': 'From Reddit',
+        'app.saves.facebook': 'From Facebook',
+        'app.saves.web': 'From the web',
+        'app.processing.ready': 'Ready',
+        'app.processing.needs-review': 'Needs review',
+        'app.processing.failed': 'Failed',
+        'app.processing.median-seconds': 'Median time to ready',
+        'app.used': 'Used',
+        'app.places.found': 'Places found',
+        'app.places.saves': 'Places saved',
+        'app.shared.collections': 'Collections shared',
+        'app.shared.joined': 'Shared collections joined',
+        'app.decide.rounds': 'Decide rounds',
+        'app.pro.trials': 'Pro trials',
+      } as Readonly<Record<string, string>>,
+      summed: (days: number) => `${plural(days, 'day', 'days')} added up`,
+      newest: (day: string) => `On ${day}, the newest day; not added up`,
+      activeDay: (day: string, average: string, days: number) =>
+        `On ${day}; ${average} a day on average over ${plural(days, 'day', 'days')}`,
+      rate: (days: number, weighted: boolean) =>
+        `Percent of that day’s new accounts; the average of ${plural(days, 'day', 'days')}${
+          weighted ? ', weighted by new accounts' : ''
+        }`,
+      other: (day: string) =>
+        `Newest value, on ${day}. Not a figure Turnkeel knows, so it is not added up.`,
+      trend: (days: number, withFigure: number) =>
+        `Each day of ${plural(days, 'day', 'days')}; ${withFigure} with a figure`,
+      whereFrom:
+        'The app reports these with report_signals or turnkeel signal add: usage readings whose key starts with app., one a key and day. Money does not count them. Agents read them with read_app_metrics.',
+    },
+  },
+
   pwa: {
     name: 'Turnkeel',
     shortName: 'Turnkeel',
