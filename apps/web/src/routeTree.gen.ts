@@ -74,6 +74,11 @@ const AppWWsLaunchRoute = AppWWsLaunchRouteImport.update({
   path: '/launch',
   getParentRoute: () => AppWWsRoute,
 } as any)
+const AppWWsReviewRoute = AppWWsReviewRouteImport.update({
+  id: '/review',
+  path: '/review',
+  getParentRoute: () => AppWWsRoute,
+} as any)
 const AppWWsSettingsRoute = AppWWsSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',

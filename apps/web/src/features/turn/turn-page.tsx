@@ -10,6 +10,7 @@ import {
   type TurnLine,
   type StartPaneId,
 } from '@turnkeel/protocol';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
 import { Collapsible } from 'radix-ui';
 import {
   createContext,
@@ -40,6 +41,10 @@ import { TestingView } from '@/features/testing/testing-view';
 import { GateView, HeldMark } from '@/features/launch/gate-view';
 import { ListingView } from '@/features/launch/listing-view';
 import { gatesQuery, listingsQuery } from '@/lib/launch';
+import { AssetView } from '@/features/review/asset-view';
+import { PostBlock } from '@/features/review/post-block';
+import { reviewAbilities } from '@/lib/permissions';
+import { assetByKeyQuery, postByIdQuery } from '@/lib/review';
 import { clockOffset, useServerNow } from '@/lib/clock';
 import { cardIdQuery, cardQuery, peopleQuery, turnQuery } from '@/lib/cards';
 import { formatDate, formatDateTime, formatDay } from '@/lib/dates';
@@ -1201,6 +1206,30 @@ function postDateText(post: {
 }
 
 /**
+ * The fixed label of an Asset line: "Needs changes" while it waits on its
+ * proposer; "Changed since … approved" or "Redone since …'s note" once it changed after a
+ * decision. Null when the line shows the proposer's note.
+ */
+function assetLabelOf(line: TurnLine, viewer: Ref, names: Names): string | null {
+  const { context } = line;
+  if (!('decidedBy' in context)) return null;
+  if (context.status === 'changes') return messages.review.needsChanges;
+  if (context.decidedBy === null) return null;
+  // The decision's own status, when the answer carries it; a line that waits for a
+  // decision after one was given most often follows an approval.
+  const decision = (context as { decision?: unknown }).decision;
+  const you = sameRef(context.decidedBy, viewer);
+  const name =
+    context.decidedBy.kind === 'agent'
+      ? (names.agent(context.decidedBy.id) ?? messages.holder.anAgent)
+      : (names.person(context.decidedBy.id) ?? messages.holder.someone);
+  if (decision === 'changes') {
+    return you ? messages.review.redoneSinceYou : messages.review.redoneSince(name);
+  }
+  return you ? messages.review.changedSinceYou : messages.review.changedSince(name);
+}
+
+/**
  * Testing's search for a build named by a line: `steps:<build key>`, or with no project
  * chosen `steps:APP/<build key>`.
  */
@@ -1833,6 +1862,231 @@ function LaunchPane({
     <>
       {showNow && left === 0 ? <NowWithHolders holders={[]} viewer={viewer} names={names} /> : null}
       <ListingView listing={listing} level="h2" titleId={titleId} titleRef={titleRef} />
+    </>
+  );
+}
+
+// --- Asset and Post lines ------------------------------------------------------------
+
+/** The kinds whose pane has a title the pane is named by. */
+const titledKinds = new Set<TurnKind>([
+  'steps',
+  'gate',
+  'listing',
+  'asset',
+  'post',
+  'decision',
+  'inbox',
+  'epic',
+]);
+
+/** The search of Posts or Assets for a post or an asset a line names. */
+function reviewSearchOf(kind: 'asset' | 'post', id: string, project: string | null | undefined) {
+  if (kind === 'post') return { project: project ?? undefined, post: id };
+  const named = keyedItem(id, project);
+  return { project: named.project ?? undefined, asset: named.key, filter: 'all' as const };
+}
+
+/**
+ * An Asset or a Post line in the pane: the asset's view of Review, or the post's
+ * block of the Posts view, with the same actions. Opening one here is not a visit to the
+ * Review view, so it does not move ReviewSeen. When the item no longer waits
+ * on the viewer it says whose turn it is now.
+ */
+function ReviewPane({
+  kind,
+  id,
+  project,
+  projectKeyOf,
+  line,
+  showNow,
+  viewer,
+  names,
+  titleId,
+  titleRef,
+  onArchived,
+}: {
+  kind: 'asset' | 'post';
+  id: string;
+  project: string | null;
+  projectKeyOf: (projectId: string) => string | null;
+  line: TurnLine | undefined;
+  showNow: boolean;
+  viewer: Ref;
+  names: Names;
+  titleId: string;
+  titleRef: ReactRef<HTMLHeadingElement> | undefined;
+  onArchived: () => void;
+}) {
+  const workspace = useWorkspace();
+  const { me } = useSession();
+  const projects = useQuery(projectsQuery(workspace.slug));
+  const named = kind === 'asset' ? keyedItem(id, project) : { project, key: id };
+  const lineProject = line?.projectId ? projectKeyOf(line.projectId) : null;
+  const knownKey = named.project ?? lineProject;
+  // A post named by its id alone, with no project chosen: it is looked for in each project
+  // whose posts the viewer reads.
+  const candidates =
+    knownKey !== null
+      ? [knownKey]
+      : (projects.data ?? [])
+          .filter((one) => reviewAbilities(me, workspace.entry.workspace.id, one.id).readPosts)
+          .map((one) => one.key);
+  const assetAnswer = useQuery({
+    ...assetByKeyQuery(workspace.slug, knownKey ?? '', named.key),
+    enabled: kind === 'asset' && knownKey !== null,
+  });
+  const postAnswers = useQueries({
+    queries: candidates.map((key) => ({
+      ...postByIdQuery(workspace.slug, key, id),
+      enabled: kind === 'post',
+    })),
+  });
+  if (kind === 'asset') {
+    if (knownKey === null) {
+      return projects.isPending ? (
+        <LoadingRows rows={3} />
+      ) : (
+        <p className="text-muted-foreground">{messages.turn.nothingAtAddress}</p>
+      );
+    }
+    if (assetAnswer.isPending) return <LoadingRows rows={3} />;
+    if (assetAnswer.isError) {
+      return (
+        <ErrorState
+          what={messages.review.assetWhat}
+          error={assetAnswer.error}
+          onRetry={() => void assetAnswer.refetch()}
+        />
+      );
+    }
+    const view = assetAnswer.data.items[0];
+    const owner = (projects.data ?? []).find(
+      (one) => one.key.toUpperCase() === knownKey.toUpperCase(),
+    );
+    if (!view || !owner) {
+      return <p className="text-muted-foreground">{messages.turn.nothingAtAddress}</p>;
+    }
+    const turn = assetTurn({
+      archivedAt: view.asset.archivedAt,
+      decision: view.decision,
+      changed: view.changedSinceDecision,
+      proposedBy: view.asset.proposedBy,
+    });
+    return (
+      <>
+        {showNow ? <NowWithTurn holder={turn.holder} viewer={viewer} names={names} /> : null}
+        <AssetView
+          view={view}
+          project={{ id: owner.id, key: owner.key, locales: owner.locales }}
+          level="h2"
+          titleId={titleId}
+          titleRef={titleRef}
+          onArchived={onArchived}
+        />
+      </>
+    );
+  }
+  if (postAnswers.length === 0) {
+    return projects.isPending ? (
+      <LoadingRows rows={3} />
+    ) : (
+      <p className="text-muted-foreground">{messages.turn.nothingAtAddress}</p>
+    );
+  }
+  const found = postAnswers.find((answer) => (answer.data?.items.length ?? 0) > 0);
+  if (!found) {
+    if (postAnswers.some((answer) => answer.isPending)) return <LoadingRows rows={3} />;
+    const failed = postAnswers.find((answer) => answer.isError);
+    if (failed) {
+      return (
+        <ErrorState
+          what={messages.review.postsWhat}
+          error={failed.error}
+          onRetry={() => void failed.refetch()}
+        />
+      );
+    }
+    return <p className="text-muted-foreground">{messages.turn.nothingAtAddress}</p>;
+  }
+  const list = found.data!;
+  const view = list.items[0]!;
+  const owner = (projects.data ?? []).find((one) => one.id === view.post.projectId);
+  const turn = postTurn({
+    status: view.post.status,
+    manual: view.post.manual,
+    publisher: list.publisher,
+    scheduledAt: view.post.scheduledAt,
+  });
+  return (
+    <>
+      {showNow ? <NowWithTurn holder={turn.holder} viewer={viewer} names={names} /> : null}
+      <PostBlock
+        view={view}
+        publisher={list.publisher}
+        channels={list.channels}
+        projectKey={owner?.key ?? knownKey ?? ''}
+        locales={owner?.locales ?? []}
+        level="h2"
+        titleId={titleId}
+        titleRef={titleRef}
+        itemBar
+      />
+    </>
+  );
+}
+
+/**
+ * A Decision line in the pane: the decision's row of the Decisions log in full,
+ * with its buttons. When it no longer waits on the viewer it says whose turn it is now.
+ */
+function DecisionPane({
+  id,
+  showNow,
+  viewer,
+  names,
+  titleId,
+  titleRef,
+}: {
+  id: string;
+  showNow: boolean;
+  viewer: Ref;
+  names: Names;
+  titleId: string;
+  titleRef: ReactRef<HTMLHeadingElement> | undefined;
+}) {
+  const workspace = useWorkspace();
+  const navigate = useNavigate();
+  const decision = useQuery({ ...decisionQuery(workspace.slug, id), retry: false });
+  if (decision.isPending) return <LoadingRows rows={3} />;
+  if (decision.isError) {
+    return isNotFound(decision.error) || isForbidden(decision.error) ? (
+      <p className="text-muted-foreground">{messages.turn.nothingAtAddress}</p>
+    ) : (
+      <ErrorState
+        what={messages.decisions.decisionWhat}
+        error={decision.error}
+        onRetry={() => void decision.refetch()}
+      />
+    );
+  }
+  return (
+    <>
+      {showNow ? (
+        <NowWithTurn holder={decisionTurn(decision.data).holder} viewer={viewer} names={names} />
+      ) : null}
+      <DecisionView
+        decision={decision.data}
+        titleId={titleId}
+        titleRef={titleRef}
+        onOpen={(other) =>
+          void navigate({
+            to: '/w/$ws/reference/decisions',
+            params: { ws: workspace.slug },
+            search: { decision: other.toLowerCase() },
+          })
+        }
+      />
     </>
   );
 }

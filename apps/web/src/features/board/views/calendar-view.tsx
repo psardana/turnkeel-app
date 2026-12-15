@@ -1,10 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, TriangleAlertIcon } from 'lucide-react';
+import type { PlanPost } from '@turnkeel/protocol';
+import { useEffect, useId, type ReactNode } from 'react';
 import { HolderMark } from '@/components/holder-mark';
 import { DueMark, MilestoneMark } from '@/components/planning-tags';
 import { EmptyState, ErrorState, LoadingRows } from '@/components/states';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { PostStateTag } from '@/features/review/post-tags';
 import {
   calendarRange,
   calendarWeeks,
@@ -17,6 +21,8 @@ import {
   shiftMonth,
   type CalendarEntry,
 } from '@/lib/board-views';
+import { formatDate, formatTime } from '@/lib/dates';
+import { holderOfAny } from '@/lib/holders';
 import { calendarQuery } from '@/lib/planning';
 import { cn } from '@/lib/utils';
 import { messages } from '@/messages';
@@ -221,6 +227,38 @@ function holderOfPost(post: PlanPost, context: ViewContext) {
   return post.turn.holder === null
     ? null
     : holderOfAny(post.turn.holder, context.viewer, context.names);
+}
+
+/** A post opens in Marketing's Posts. */
+function PostLink({
+  context,
+  post,
+  className,
+  children,
+  title,
+}: {
+  context: ViewContext;
+  post: PlanPost;
+  className?: string;
+  children: ReactNode;
+  title?: string;
+}) {
+  return (
+    <Link
+      to="/w/$ws/marketing/posts"
+      params={{ ws: context.slug }}
+      search={{ project: context.project, post: post.id }}
+      title={title}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** A post's state, when nobody holds its turn: posted, skipped, a draft, sending or approved. */
+function PostDone({ post }: { post: PlanPost }) {
+  return <PostStateTag status={post.status} canApprove={false} />;
 }
 
 const cellLink =

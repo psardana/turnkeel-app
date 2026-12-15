@@ -8,6 +8,7 @@ import type {
   ViewQuery,
 } from '@turnkeel/protocol';
 import type { BoardSearch, GanttZoom } from '@/features/board/search';
+import { dayKey, formatDate } from '@/lib/dates';
 import { messages } from '@/messages';
 
 /*

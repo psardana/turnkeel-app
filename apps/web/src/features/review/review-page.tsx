@@ -20,6 +20,7 @@ import { useMediaQuery } from '@/lib/media';
 import { reviewAbilities } from '@/lib/permissions';
 import { projectsQuery } from '@/lib/queries';
 import { takeViewHeadingFocus } from '@/lib/return-focus';
+import { assetByKeyQuery, assetsQuery, markReviewSeen, postsQuery } from '@/lib/review';
 import {
   assetCounts,
   filtersFor,
@@ -34,6 +35,7 @@ import { messages } from '@/messages';
 import { AssetStateTag, AssetThumbnail, AssetView, type ReviewProject } from './asset-view';
 import { PostBlock } from './post-block';
 import { PostFormDialog } from './post-form';
+import { useReviewVisit } from './visit';
 
 const m = messages.review;
 

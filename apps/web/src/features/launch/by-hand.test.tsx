@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionContext, WorkspaceContext, type Session } from '@/features/session/session';
 import { abilitiesIn } from '@/lib/permissions';
 import { testId } from '@/testing/events';
+import { postView } from '@/testing/review';
 import { ByHandView } from './launch-page';
 
 /*
@@ -34,6 +35,7 @@ vi.mock('sonner', () => {
 const WORKSPACE = testId(1);
 const PROJECT = testId(2);
 const GATE = testId(40);
+const POST = testId(400);
 const stamp = { kind: 'user' as const, id: testId(10) };
 const at = '2026-11-12T08:00:00.000Z';
 

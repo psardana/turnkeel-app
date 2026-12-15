@@ -584,6 +584,58 @@ describe('project roles on the Members page (R2, R30, R31)', () => {
   });
 });
 
+describe('Review', () => {
+  it('an Owner or Admin does everything; a Member proposes, writes, skips and marks posted; a Reviewer decides, notes and approves; a Viewer reads', () => {
+    const all = {
+      readAssets: true,
+      readPosts: true,
+      decide: true,
+      note: true,
+      propose: true,
+      archive: true,
+      translateAsset: true,
+      writePosts: true,
+      skipPosts: true,
+      approvePosts: true,
+      sendPosts: true,
+      translatePost: true,
+      upload: true,
+      readPeople: true,
+    };
+    for (const role of ['owner', 'admin'] as const) {
+      expect(reviewAbilities(meWith(role), WORKSPACE, PROJECT)).toEqual(all);
+    }
+    expect(reviewAbilities(meWith('member'), WORKSPACE, PROJECT)).toEqual({
+      ...all,
+      decide: false,
+      note: false,
+      approvePosts: false,
+    });
+    expect(reviewAbilities(meWith('reviewer'), WORKSPACE, PROJECT)).toEqual({
+      ...all,
+      propose: false,
+      archive: false,
+      translateAsset: false,
+      writePosts: false,
+      skipPosts: false,
+      sendPosts: false,
+      translatePost: false,
+      upload: false,
+    });
+    const viewer = reviewAbilities(meWith('viewer'), WORKSPACE, PROJECT);
+    expect(viewer.readAssets && viewer.readPosts).toBe(true);
+    expect(
+      Object.entries(viewer)
+        .filter(([name, value]) => value && !name.startsWith('read'))
+        .map(([name]) => name),
+    ).toEqual([]);
+    // A Tester reads no asset, so Review is not in their navigation.
+    expect(
+      reviewAbilities(meWith(null, { [PROJECT]: 'tester' }), WORKSPACE, PROJECT).readAssets,
+    ).toBe(false);
+  });
+});
+
 describe('Links and Docs', () => {
   it('the groups of the whole workspace are read and changed by a workspace role only', () => {
     expect(linkAbilities(meWith('member'), WORKSPACE, PROJECT)).toEqual({
