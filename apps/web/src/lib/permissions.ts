@@ -272,6 +272,29 @@ export interface ReviewAbilities {
   readPeople: boolean;
 }
 
+export function reviewAbilities(me: Me, workspaceId: string, projectId: string): ReviewAbilities {
+  const principal = principalOf(me);
+  const place = { workspaceId, projectId };
+  const allowed = (action: Parameters<typeof can>[1]) =>
+    can(principal, action as 'asset.read', place).allowed;
+  return {
+    readAssets: allowed('asset.read'),
+    readPosts: allowed('post.read'),
+    decide: allowed('asset.decide'),
+    note: allowed('asset.note'),
+    propose: allowed('asset.propose'),
+    archive: allowed('asset.archive'),
+    translateAsset: canUseFeature(principal, 'translate_asset', place).allowed,
+    writePosts: allowed('post.write'),
+    skipPosts: allowed('post.skip'),
+    approvePosts: allowed('post.approve'),
+    sendPosts: allowed('post.send'),
+    translatePost: canUseFeature(principal, 'translate_post', place).allowed,
+    upload: allowed('file.upload'),
+    readPeople: allowed('people.read'),
+  };
+}
+
 /** What the person may do with the builds of one project. */
 export interface TestingAbilities {
   read: boolean;

@@ -117,6 +117,8 @@ export type AssetRow = typeof assets.$inferSelect;
 export type AssetVariantRow = typeof assetVariants.$inferSelect;
 export type AssetDecisionRow = typeof assetDecisions.$inferSelect;
 export type AssetNoteRow = typeof assetNotes.$inferSelect;
+export type PostRow = typeof posts.$inferSelect;
+export type ReviewSeenRow = typeof reviewSeen.$inferSelect;
 export type DecisionRow = typeof decisions.$inferSelect;
 export type AssistantSettingsRow = typeof assistantSettings.$inferSelect;
 export type AssistantCallRow = typeof assistantCalls.$inferSelect;
@@ -783,6 +785,47 @@ export function toTimeEntry(row: TimeEntryRow): TimeEntry {
     on: row.on,
     minutes: row.minutes,
     note: row.note,
+    ...audit(row),
+  };
+}
+
+/** A post as `@turnkeel/protocol` has it. */
+export function toPost(row: PostRow): Post {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    assetId: row.assetId,
+    title: row.title,
+    channel: row.channel,
+    text: row.text,
+    thread: row.thread,
+    poll: row.poll,
+    fileIds: row.fileIds,
+    scheduledAt: iso(row.scheduledAt),
+    plannedAt: row.plannedAt,
+    plannedNote: row.plannedNote,
+    manual: row.manual,
+    how: row.how,
+    link: row.link,
+    status: row.status,
+    postedAt: iso(row.postedAt),
+    postedUrl: row.postedUrl,
+    approvedBy:
+      row.approvedByKind === null || row.approvedById === null
+        ? null
+        : { kind: row.approvedByKind, id: row.approvedById },
+    approvedAt: iso(row.approvedAt),
+    approvedAgentId: row.approvedAgentId,
+    approvedQuote: row.approvedQuote,
+    result: row.result,
+    error: row.error,
+    receiverSaid: row.receiverSaid,
+    source: row.source,
+    textBy: row.textBy,
+    textDraft: row.textDraft,
+    campaign: row.campaign,
+    rev: row.rev,
     ...audit(row),
   };
 }

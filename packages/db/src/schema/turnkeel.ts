@@ -2091,6 +2091,220 @@ export const timeEntries = pgTable(
   ],
 );
 
+/**
+ * The post queue. `status` changes only as the table of allowed changes
+ * allows, which the service checks with `core.postMoveTarget`. An approval is always a
+ * person's, and `approved` always carries one; a change of a field that is sent, or
+ * of `manual`, clears it. `rev` goes up on every edit through `PATCH /posts/:id`.
+ */
+export const posts = pgTable(
+  'posts',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id').notNull(),
+    /** Its key holds the asset in the post's own project (migration 0018). */
+    assetId: uuid('asset_id'),
+    title: text('title'),
+    channel: text('channel').notNull(),
+    text: text('text').notNull(),
+    thread: text('thread').array(),
+    poll: text('poll').array(),
+    fileIds: uuid('file_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    scheduledAt: at('scheduled_at'),
+    plannedAt: date('planned_at', { mode: 'string' }),
+    plannedNote: text('planned_note'),
+    manual: boolean('manual').notNull().default(false),
+    how: text('how'),
+    link: text('link'),
+    status: text('status').$type<PostStatus>().notNull(),
+    approvedByKind: text('approved_by_kind').$type<'user'>(),
+    approvedById: uuid('approved_by_id').references(() => user.id),
+    approvedAt: at('approved_at'),
+    /**
+     * The agent that approved it on the word of the person in `approved_by`, with
+     * posts:approve, and the words it quoted. The approval stays
+     * that person's, so the job checks their role as for any approval.
+     */
+    approvedAgentId: uuid('approved_agent_id').references(() => agents.id),
+    approvedQuote: text('approved_quote'),
+    /**
+     * The status a person's Mark posted took the post from, `approved` or `failed`, so that
+     * its Undo puts that status back. Null otherwise.
+     */
+    postedFrom: text('posted_from').$type<'approved' | 'failed'>(),
+    /**
+     * When it was sent: the job's webhook took it, or a person pressed Mark posted. Set
+     * exactly while `status` is `posted`; a post's results count from it.
+     */
+    postedAt: at('posted_at'),
+    /**
+     * Its own link on the network, given with Mark posted or later; social connectors match
+     * their figures to it. Only while `posted`.
+     */
+    postedUrl: text('posted_url'),
+    result: jsonb('result').$type<{ url?: string; id?: string }>(),
+    error: text('error'),
+    /**
+     * What the webhook's receiver said when it refused the post: at most 300 characters of
+     * its answer, cleaned, kept beside Turnkeel's own sentence in `error`.
+     * Outside text: read as text, never followed or drawn as markup.
+     */
+    receiverSaid: text('receiver_said'),
+    source: jsonb('source').$type<{ kind: string; ref: string }>(),
+    textBy: text('text_by').$type<AuthorMarker>().notNull(),
+    textDraft: text('text_draft').$type<DraftMark>(),
+    /** A name for posts that belong together, for filtering and grouping; not sent. */
+    campaign: text('campaign'),
+    rev: integer('rev').notNull().default(1),
+    ...audit(),
+  },
+  (table) => [
+    index('posts_project_idx').on(table.projectId),
+    // What the publishing job reads every minute: the approved posts, by their time.
+    index('posts_status_scheduled_idx').on(table.status, table.scheduledAt),
+    index('posts_file_ids_idx').using('gin', table.fileIds),
+    // The target of a Signal's key to its post, so the post is in the Signal's own project.
+    uniqueIndex('posts_workspace_project_id_key').on(table.workspaceId, table.projectId, table.id),
+    foreignKey({
+      name: 'posts_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    // The asset a post goes with is in the post's own workspace and project.
+    foreignKey({
+      name: 'posts_project_asset_fk',
+      columns: [table.workspaceId, table.projectId, table.assetId],
+      foreignColumns: [assets.workspaceId, assets.projectId, assets.id],
+    }),
+    check(
+      'posts_status_check',
+      sql`${table.status} in ('draft', 'needs_ok', 'approved', 'sending', 'posted', 'skipped', 'failed')`,
+    ),
+    check('posts_text_by_check', sql`${table.textBy} in ('user', 'outside', 'agent', 'system')`),
+    // The link on the network is a posted post's, and one address long at most.
+    check(
+      'posts_posted_url_check',
+      sql`${table.postedUrl} is null or (${table.status} = 'posted' and char_length(${table.postedUrl}) <= 2000)`,
+    ),
+    check(
+      'posts_text_draft_check',
+      sql`${table.textDraft} is null or ${table.textDraft} = 'assistant'`,
+    ),
+    // R17: an approval is a person's; `approved` and `sending` always carry one.
+    check(
+      'posts_approved_by_check',
+      sql`(${table.approvedByKind} is null and ${table.approvedById} is null and ${table.approvedAt} is null) or (${table.approvedByKind} = 'user' and ${table.approvedById} is not null and ${table.approvedAt} is not null)`,
+    ),
+    check(
+      'posts_approval_check',
+      sql`${table.status} not in ('approved', 'sending') or ${table.approvedById} is not null`,
+    ),
+    check(
+      'posts_approved_agent_check',
+      sql`${table.approvedAgentId} is null or ${table.approvedById} is not null`,
+    ),
+    check(
+      'posts_approved_quote_check',
+      sql`${table.approvedQuote} is null or ${table.approvedAgentId} is not null`,
+    ),
+    check('posts_rev_check', sql`${table.rev} >= 1`),
+    // A post has a thread or a poll, not both.
+    check('posts_thread_or_poll_check', sql`${table.thread} is null or ${table.poll} is null`),
+    check(
+      'posts_posted_from_check',
+      sql`${table.postedFrom} is null or (${table.status} = 'posted' and ${table.postedFrom} in ('approved', 'failed'))`,
+    ),
+    // The limits of a post, which the protocol checks first.
+    check(
+      'posts_lengths_check',
+      sql`(${table.title} is null or char_length(${table.title}) <= 140) and char_length(${table.channel}) <= 60 and char_length(${table.text}) <= 10000 and (${table.plannedNote} is null or char_length(${table.plannedNote}) <= 80) and (${table.how} is null or char_length(${table.how}) <= 4000) and (${table.link} is null or char_length(${table.link}) <= 2000)`,
+    ),
+    check(
+      'posts_parts_check',
+      sql`(${table.thread} is null or cardinality(${table.thread}) between 1 and 25) and (${table.poll} is null or cardinality(${table.poll}) between 2 and 10) and cardinality(${table.fileIds}) <= 10`,
+    ),
+    // A post has a time it was sent exactly while it is posted.
+    check(
+      'posts_posted_at_check',
+      sql`(${table.status} = 'posted') = (${table.postedAt} is not null)`,
+    ),
+    // What the receiver said goes with a failure, and is short.
+    check(
+      'posts_receiver_said_check',
+      sql`${table.receiverSaid} is null or (${table.error} is not null and char_length(${table.receiverSaid}) between 1 and 300)`,
+    ),
+    // A campaign is one line of at most 60 characters.
+    check(
+      'posts_campaign_check',
+      sql`${table.campaign} is null or char_length(${table.campaign}) between 1 and 60`,
+    ),
+  ],
+);
+
+/**
+ * The suggestions of Posts a person put away with Not now, each until a
+ * time. One person's view state: writing it appends no event. A suggestion is named
+ * by its key (`release:<id>`, `build:<id>`, `channel:<name>`, `post:<id>`).
+ */
+export const postSuggestionsHidden = pgTable(
+  'post_suggestions_hidden',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    key: text('key').notNull(),
+    hiddenUntil: at('hidden_until').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'post_suggestions_hidden_pkey',
+      columns: [table.projectId, table.userId, table.key],
+    }),
+    foreignKey({
+      name: 'post_suggestions_hidden_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+    check('post_suggestions_hidden_key_check', sql`char_length(${table.key}) between 3 and 70`),
+  ],
+);
+
+/**
+ * When a person last finished a visit to the Review view of a project (ReviewSeen). One
+ * person's view state: writing it appends no event.
+ */
+export const reviewSeen = pgTable(
+  'review_seen',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id),
+    projectId: uuid('project_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    seenAt: at('seen_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'review_seen_pkey', columns: [table.projectId, table.userId] }),
+    foreignKey({
+      name: 'review_seen_workspace_project_fk',
+      columns: [table.workspaceId, table.projectId],
+      foreignColumns: [projects.workspaceId, projects.id],
+    }),
+  ],
+);
+
 /** A run of a routine: made by the job, started and finished by its agent. */
 export const routineRuns = pgTable(
   'routine_runs',
