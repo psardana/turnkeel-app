@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { LegendEntry } from '@turnkeel/protocol';
 import { CircleXIcon, LoaderCircleIcon, TriangleAlertIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -321,6 +322,41 @@ export function SuggestionBox({
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * The source and the draft side by side: equal columns
+ * 20 px apart when the box is 560 px or wider, the source above the draft below that.
+ * Without a source the draft alone.
+ */
+function BesideSource({
+  source,
+  children,
+}: {
+  source:
+    { label: string; text: string; lang?: string | undefined; draftLabel: string } | undefined;
+  children: ReactNode;
+}) {
+  if (!source) return <>{children}</>;
+  return (
+    <div className="@container">
+      <div className="grid gap-4 @min-[560px]:grid-cols-2 @min-[560px]:gap-5">
+        <div className="grid content-start gap-1">
+          <h4 className="section-label">{source.label}</h4>
+          <p
+            lang={source.lang}
+            className="max-w-[64ch] text-reading break-words whitespace-pre-wrap text-foreground-soft"
+          >
+            {source.text}
+          </p>
+        </div>
+        <div className="grid content-start gap-1">
+          <h4 className="section-label">{source.draftLabel}</h4>
+          {children}
+        </div>
+      </div>
+    </div>
   );
 }
 
