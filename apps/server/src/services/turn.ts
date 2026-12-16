@@ -45,6 +45,7 @@ import type { ServiceContext } from './context.js';
 import { workspaceDay } from './plan-refs.js';
 import { loadDirectory, type Directory } from './directory.js';
 import { contentHashes } from './assets.js';
+import { projectsWithPublisher } from './posts.js';
 import { linkedOfSessions } from './sessions.js';
 import { openRowsOf } from './listings.js';
 import { Labels, turnAnswerForAgent, type LineAuthors } from './present.js';
@@ -346,6 +347,42 @@ async function otherKinds(
   const decisions = await decisionItems(ctx, workspaceId, projectIds, authors, directory);
   const inbox = await inboxItems(ctx, workspaceId, projectIds, authors, directory);
   return { items: { builds, assets, posts, gates, listings, decisions, inbox }, authors };
+}
+
+/** The new inbox items of the projects, as Inbox lines need them. */
+async function inboxItems(
+  ctx: ServiceContext,
+  workspaceId: string,
+  projectIds: readonly string[],
+  authors: [string, LineAuthors][],
+  directory: Directory,
+): Promise<InboxLineItem[]> {
+  const rows = await reposOf(ctx.db, workspaceId).inbox.list(projectIds, ['new'], INBOX_LINES_MAX);
+  return rows.map((row) => {
+    authors.push([
+      row.id,
+      {
+        titleBy: 'outside',
+        status: null,
+        wordsBy: inboxLabelOf(
+          { source: row.source, createdBy: { kind: row.createdByKind, id: row.createdById } },
+          directory,
+        ),
+      },
+    ]);
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      source: row.source,
+      from: row.from,
+      subject: row.subject,
+      text: row.text,
+      rating: row.rating,
+      status: row.status,
+      receivedAt: row.receivedAt.toISOString(),
+      createdBy: { kind: row.createdByKind, id: row.createdById },
+    };
+  });
 }
 
 /** The assets of the projects as Asset lines need them. */

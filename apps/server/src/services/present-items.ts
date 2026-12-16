@@ -28,6 +28,15 @@ import {
   type HumanText,
 } from '@turnkeel/protocol';
 import type { Labels } from './present.js';
+import {
+  BY_A_PERSON,
+  BY_OUTSIDE,
+  BY_UNKNOWN,
+  byFile,
+  draftedLabel,
+  marked,
+  wrap,
+} from './present.js';
 
 /**
  * A text by its author marker, naming the person when the one who wrote all of it is
@@ -405,6 +414,61 @@ export function decisionBodyForAgent(
 
 export function decisionForAgent(decision: Decision, labels: Labels): AgentDecision {
   return { ...decisionBodyForAgent(decision, labels), notice: HUMAN_TEXT_NOTICE };
+}
+
+/**
+ * A post as it reaches an agent: its title, text, thread, poll, planned
+ * note, how and link by its `textBy`, with "drafted by the assistant" in the label when the text
+ * was saved from a suggestion; its channel, whose author is not recorded, always;
+ * what the webhook answered as outside text; file names always.
+ */
+export function postForAgent(view: PostView, labels: Labels) {
+  const { post } = view;
+  const text = (value: string) => marked(value, post.textBy);
+  const drafted =
+    post.textDraft === 'assistant'
+      ? wrap(
+          post.text,
+          draftedLabel(
+            post.updatedBy.kind === 'user'
+              ? labels.person(post.updatedBy.id, post.projectId)
+              : BY_A_PERSON,
+          ),
+        )
+      : text(post.text);
+  return {
+    ...view,
+    post: {
+      ...post,
+      title: post.title === null ? null : text(post.title),
+      channel: wrap(post.channel, BY_UNKNOWN),
+      text: drafted,
+      thread: post.thread === null ? null : post.thread.map(text),
+      poll: post.poll === null ? null : post.poll.map(text),
+      plannedNote: post.plannedNote === null ? null : text(post.plannedNote),
+      how: post.how === null ? null : text(post.how),
+      // The address a person or an agent typed, marked like the text.
+      link: post.link === null ? null : text(post.link),
+      campaign: post.campaign === null ? null : text(post.campaign),
+      postedUrl: post.postedUrl === null ? null : text(post.postedUrl),
+      // The quote an agent gave with an approval on a person's word.
+      approvedQuote:
+        post.approvedQuote === null || post.approvedAgentId === null
+          ? null
+          : wrap(post.approvedQuote, labels.quotedBy(post.approvedAgentId)),
+      // What a webhook's receiver said is outside text.
+      receiverSaid: post.receiverSaid === null ? null : wrap(post.receiverSaid, BY_OUTSIDE),
+      result:
+        post.result === null
+          ? null
+          : {
+              ...(post.result.url === undefined ? {} : { url: wrap(post.result.url, BY_OUTSIDE) }),
+              ...(post.result.id === undefined ? {} : { id: wrap(post.result.id, BY_OUTSIDE) }),
+            },
+    },
+    asset: view.asset === null ? null : { ...view.asset, title: marked(view.asset.title, 'user') },
+    files: view.files.map((file) => ({ ...file, name: wrap(file.name, BY_A_PERSON) })),
+  };
 }
 
 /** An inbox item as it reaches an agent: all of its text is outside text, labelled by its source. */
