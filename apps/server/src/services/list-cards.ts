@@ -7,6 +7,7 @@ import {
 import type { WorkspaceRow } from '@turnkeel/db';
 import { HttpError } from '../http/errors.js';
 import { messages } from '../messages.js';
+import { authorize, reposOf } from './access.js';
 import * as cards from './cards.js';
 import type { ServiceContext } from './context.js';
 import { projectOfCall, reachableProjects } from './keys.js';

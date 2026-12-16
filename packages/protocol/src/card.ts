@@ -461,6 +461,8 @@ export const listCardsQuerySchema = z.object({
   epic: epicFilterSchema.optional(),
 });
 
+export type ListCardsQuery = z.infer<typeof listCardsQuerySchema>;
+
 // --- Writes -----------------------------------------------------------------------
 
 /**

@@ -30,6 +30,7 @@ import {
 import type { Context, Hono } from 'hono';
 import type { AppEnv } from '../http/context.js';
 import { contextOf, type AppDeps } from '../http/deps.js';
+import { HttpError, notFound } from '../http/errors.js';
 import { runKeyed } from '../http/idempotency.js';
 import { parseBody, parseQuery, readJson } from '../http/validate.js';
 import { openWorkspace, openWorkspaceById } from '../services/access.js';

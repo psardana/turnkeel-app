@@ -1,5 +1,13 @@
 import { z } from 'zod';
 import { commonFields } from './common.js';
+import {
+  dateSchema,
+  idSchema,
+  localeSchema,
+  projectKeySchema,
+  slugSchema,
+  timestampSchema,
+} from './ids.js';
 
 /** What kind of product a project is. */
 export const projectKinds = ['app', 'web', 'extension', 'library', 'other'] as const;

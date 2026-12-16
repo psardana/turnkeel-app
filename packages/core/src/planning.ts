@@ -77,6 +77,21 @@ const CANONICAL_ZONES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The time zones a workspace is offered: the runtime's
+ * list with each older alias replaced by its canonical IANA name, when the runtime knows
+ * that name, sorted, `UTC` first. An alias stored before is still accepted and kept.
+ */
+export function offeredTimeZones(known: readonly string[] = Intl.supportedValuesOf('timeZone')) {
+  const names = new Set<string>();
+  for (const zone of known) {
+    const canonical = CANONICAL_ZONES[zone];
+    names.add(canonical !== undefined && isKnownTimeZone(canonical) ? canonical : zone);
+  }
+  names.delete('UTC');
+  return ['UTC', ...[...names].sort()];
+}
+
+/**
  * The date it is at `at` in `timeZone`: the workspace's date. Overdue is
  * worked out from it and recurrence rules make their cards by it.
  */

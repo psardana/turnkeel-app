@@ -40,6 +40,7 @@ import { addChecklistTexts, liveProject, rankAtEnd } from './cards.js';
 import { appendEvent, stampOf, type ServiceContext } from './context.js';
 import { loadDirectory, type Directory } from './directory.js';
 import { openPlace } from './places.js';
+import { requireFeature, resolveLabels, workspaceDay } from './plan-refs.js';
 import { recurrenceRuleForAgent } from './present-planning.js';
 import { liveWorkspace } from './workspaces.js';
 
@@ -67,6 +68,18 @@ function lastCardOf(row: CardRow | null, timeZone: string): LastCardOfRule | nul
     open: row.doneAt === null && row.archivedAt === null,
     closedOn: closedAt === null ? null : dayIn(closedAt, timeZone),
   };
+}
+
+/**
+ * The date of a rule's next card, as the job will work it out on its next run: the stored
+ * `nextOn`, or, while that is empty because the rule is new, was edited or resumed, or its
+ * last card was just closed, the same step worked out now. Null
+ * while the last card is open, and for a paused or removed rule.
+ */
+function nextOnOf(row: RecurrenceRuleRow, last: LastCardOfRule | null, today: string) {
+  if (row.pausedAt !== null || row.removedAt !== null) return row.nextOn;
+  const step = recurrenceStep({ rule: ruleOfDates(row), nextOn: row.nextOn, last, today });
+  return step.make ? today : step.nextOn;
 }
 
 async function toRule(

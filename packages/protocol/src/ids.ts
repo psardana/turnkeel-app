@@ -58,5 +58,15 @@ export const localeSchema = z
 
 /** The first and the last date a request may name: Postgres has no year 0, and a day after 9999 has no ISO form. */
 export const DATE_MIN = '1900-01-01';
+export const DATE_MAX = '9998-12-31';
+
+/**
+ * A date without a time, such as `2026-12-01`. Dates are the server's, in UTC.
+ * Only the years 1900 to 9998 (DATE_MIN, DATE_MAX), so that no date is out of the database's
+ * range and a day or a year added to one still has a date.
+ */
+export const dateSchema = z.iso.date().refine((value) => value >= DATE_MIN && value <= DATE_MAX, {
+  message: 'Use a date in the years 1900 to 9998.',
+});
 
 export type DateOnly = z.infer<typeof dateSchema>;

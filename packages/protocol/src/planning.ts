@@ -28,6 +28,10 @@ export const TIME_NOTE_MAX = 200;
 export const CALENDAR_DAYS_MAX = 92;
 export const GANTT_DAYS_MAX = 366;
 export const RECURRENCE_DUE_AFTER_MAX = 365;
+/** Milestones a project holds that are not removed. */
+export const PROJECT_MILESTONES_MAX = 200;
+/** Recurrence rules a project holds that are not removed, paused ones included. */
+export const PROJECT_RULES_MAX = 100;
 
 // --- The switches -------------------------------------------------------
 
