@@ -1,0 +1,14 @@
+ALTER TABLE "projects" ADD CONSTRAINT "projects_launch_milestone_fk" FOREIGN KEY ("workspace_id","id","launch_milestone_id") REFERENCES "public"."milestones"("workspace_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "recurrence_rules" ADD CONSTRAINT "recurrence_rules_last_card_fk" FOREIGN KEY ("workspace_id","project_id","last_card_id") REFERENCES "public"."cards"("workspace_id","project_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "saved_views" ADD CONSTRAINT "saved_views_owner_user_id_user_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entries" ADD CONSTRAINT "time_entries_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "checklist_items" ADD CONSTRAINT "checklist_items_done_by_kind_check" CHECK ("checklist_items"."done_by_kind" is null or "checklist_items"."done_by_kind" in ('user', 'agent'));--> statement-breakpoint
+ALTER TABLE "checklist_items" ADD CONSTRAINT "checklist_items_text_length_check" CHECK (char_length("checklist_items"."text") between 1 and 200);--> statement-breakpoint
+ALTER TABLE "labels" ADD CONSTRAINT "labels_name_length_check" CHECK (char_length("labels"."name") between 1 and 40);--> statement-breakpoint
+ALTER TABLE "milestones" ADD CONSTRAINT "milestones_key_length_check" CHECK (char_length("milestones"."key") between 2 and 40);--> statement-breakpoint
+ALTER TABLE "milestones" ADD CONSTRAINT "milestones_name_length_check" CHECK (char_length("milestones"."name") between 1 and 80);--> statement-breakpoint
+ALTER TABLE "milestones" ADD CONSTRAINT "milestones_description_length_check" CHECK ("milestones"."description" is null or char_length("milestones"."description") <= 2000);--> statement-breakpoint
+ALTER TABLE "recurrence_rules" ADD CONSTRAINT "recurrence_rules_month_day_check" CHECK ("recurrence_rules"."month_day" is null or "recurrence_rules"."month_day" between 1 and 31);--> statement-breakpoint
+ALTER TABLE "recurrence_rules" ADD CONSTRAINT "recurrence_rules_weekdays_check" CHECK ("recurrence_rules"."weekdays" <@ array[1, 2, 3, 4, 5, 6, 7]::integer[]);--> statement-breakpoint
+ALTER TABLE "saved_views" ADD CONSTRAINT "saved_views_name_length_check" CHECK (char_length("saved_views"."name") between 1 and 60);--> statement-breakpoint
+ALTER TABLE "time_entries" ADD CONSTRAINT "time_entries_note_length_check" CHECK ("time_entries"."note" is null or char_length("time_entries"."note") <= 200);
