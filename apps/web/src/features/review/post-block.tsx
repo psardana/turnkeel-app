@@ -15,6 +15,7 @@ import {
 import { SuggestionBox } from '@/features/assistant/suggestion-box';
 import { useSession, useWorkspace } from '@/features/session/session';
 import { errorMessage } from '@/lib/api';
+import { discardSuggestion, useSuggestion } from '@/lib/assistant';
 import { peopleQuery } from '@/lib/cards';
 import { useNow } from '@/lib/clock';
 import { formatDateTime } from '@/lib/dates';
@@ -107,6 +108,28 @@ export function PostBlock({
     translate: translateAvailable,
   });
   const [editing, setEditing] = useState(false);
+  // The text of an Accept the server refused because the post changed meanwhile.
+  const [textConflict, setTextConflict] = useState<{
+    mine: string;
+    callId: string;
+    theirs: string;
+    rev: number;
+  } | null>(null);
+  const keepMine = useMutation({
+    mutationFn: (conflict: { mine: string; callId: string; rev: number }) =>
+      updatePost(post.id, { rev: conflict.rev, text: conflict.mine, draft: conflict.callId }),
+    onSuccess: (saved) => {
+      storePost(queryClient, workspace.slug, saved);
+      setTextConflict(null);
+      discardSuggestion(postDraftKey(me.user.id, workspace.slug, post.id));
+    },
+    onError: (error) => {
+      const current = postOfConflict(error);
+      if (current) storePost(queryClient, workspace.slug, current);
+      toastFailure(errorMessage(error));
+    },
+    onSettled: () => refreshPosts(queryClient, workspace.slug),
+  });
 
   const sendNow = useMutation({
     mutationFn: () => sendPostNow(post.id),

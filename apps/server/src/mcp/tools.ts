@@ -65,6 +65,7 @@ import {
 import * as cards from '../services/cards.js';
 import * as decisions from '../services/decisions.js';
 import * as gates from '../services/gates.js';
+import * as posts from '../services/posts.js';
 import { projectOfCall } from '../services/keys.js';
 import { listPeople } from '../services/people.js';
 import { reportSession } from '../services/sessions.js';

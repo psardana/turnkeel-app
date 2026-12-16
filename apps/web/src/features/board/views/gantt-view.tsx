@@ -957,6 +957,10 @@ function GanttList({
   );
 }
 
+/** "Blocked by APP-1, APP-2", for a card whose blockers no longer hold its turn. */
+const blockedByWords = (keys: readonly string[]) =>
+  `${m.gantt.columns.blockedBy} ${keys.join(', ')}`;
+
 /**
  * Not on the chart: the open cards that lack a start or a due date, or
  * whose start is after the due date, each with what it has in words and Dates…, which is

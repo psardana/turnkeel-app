@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { addDays } from '@/lib/board-views';
 import { formatDate } from '@/lib/dates';
 import { nextCardDates } from '@/lib/planning';
 import { useReturnFocus } from '@/lib/return-focus';

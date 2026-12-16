@@ -1216,6 +1216,236 @@ interface ListedEpic {
   waitsOn: { holder: { kind: string; id: string } | null; cards: number }[];
 }
 
+// --- Posts ---------------------------------------------------------------
+
+interface ListedPost {
+  post: {
+    id: string;
+    status: string;
+    rev: number;
+    channel: unknown;
+    title: unknown;
+    text: unknown;
+    thread: unknown[] | null;
+    poll: unknown[] | null;
+    scheduledAt: string | null;
+    plannedAt: string | null;
+    approvedBy: { kind: string; id: string } | null;
+  };
+}
+
+const postStatuses = ['draft', 'needs_ok', 'approved', 'sending', 'posted', 'skipped', 'failed'];
+
+/**
+ * `turnkeel posts [--status <status>]… [--after <cursor>]`: a page of the project's post
+ * queue, human text in marked blocks, and the command for the next page.
+ */
+async function listPosts(argv: readonly string[], deps: ClientDeps, out: Out): Promise<number> {
+  const flags = parseFlags(argv, { values: ['status', 'after'] });
+  const statuses = flags.values.get('status') ?? [];
+  if (flags.positional.length > 0 || statuses.some((one) => !postStatuses.includes(one))) {
+    throw new CliError(messages.client.postsUsage, 2);
+  }
+  const { api, config } = await connect(deps);
+  const query = new URLSearchParams();
+  if (statuses.length > 0) query.set('status', statuses.join(','));
+  const after = one(flags, 'after');
+  if (after !== undefined) query.set('after', after);
+  const search = query.size > 0 ? `?${query.toString()}` : '';
+  const answer = await api.get<{ items: ListedPost[]; nextAfter?: string | null }>(
+    `${proj(config)}/posts${search}`,
+  );
+  // A page at a time; the next is named by its cursor.
+  const more = answer.nextAfter ? [messages.client.morePosts(answer.nextAfter)] : [];
+  if (answer.items.length === 0) {
+    out([messages.client.noPosts, ...closing]);
+    return 0;
+  }
+  const lines: string[] = [];
+  for (const { post: item } of answer.items) {
+    const date =
+      item.scheduledAt ?? (item.plannedAt === null ? null : `${item.plannedAt} (projected)`);
+    lines.push(
+      [
+        item.id,
+        item.status,
+        `rev ${item.rev}`,
+        date,
+        item.approvedBy ? 'approved by a person' : null,
+      ]
+        .filter((fact): fact is string => fact !== null)
+        .join('  '),
+      ...labelled('Channel', item.channel),
+      ...labelled('Title', item.title),
+      ...labelled('Text', item.text),
+    );
+    for (const part of item.thread ?? []) lines.push(...labelled('Then', part));
+    for (const option of item.poll ?? []) lines.push(...labelled('Option', option));
+    lines.push('');
+  }
+  out([...lines, ...more, ...closing]);
+  return 0;
+}
+
+/**
+ * `turnkeel post approve <id> --rev <n>`, `post skip <id>`, `post send <id>` and
+ * `post posted <id>`, each `--on-word-of @handle [--quote …]`:
+ * Approve, Skip, Send now and Mark posted, on the word of a person who may. Approve needs
+ * posts:approve and the rev `turnkeel posts` printed; Skip too; Send now and Mark posted
+ * need posts:send.
+ */
+async function postOnWord(
+  sub: 'approve' | 'skip' | 'send' | 'posted',
+  argv: readonly string[],
+  deps: ClientDeps,
+  out: Out,
+): Promise<number> {
+  const flags = parseFlags(argv, { values: ['rev', 'on-word-of', 'quote'] });
+  const [id, ...extra] = flags.positional;
+  const rev = one(flags, 'rev');
+  const usage = messages.client.postWordUsage;
+  if (!id || extra.length > 0) throw new CliError(usage, 2);
+  if (sub === 'approve' && (rev === undefined || !/^[1-9]\d*$/.test(rev))) {
+    throw new CliError(usage, 2);
+  }
+  const word = onWordFlags(flags, usage);
+  const { api } = await connect(deps);
+  const answer = await api.post<{ post: { status: string } }>(`/posts/${seg(id)}/${sub}`, {
+    ...(sub === 'approve' ? { rev: Number(rev) } : {}),
+    ...word,
+  });
+  out(messages.client.postOnWord(id, answer.post.status, word.onWordOf));
+  return 0;
+}
+
+/**
+ * `turnkeel post save [<id> --rev <n>] [--channel …] [--text …] [--title …] [--thread …]…
+ * [--poll …]… [--scheduled <time>] [--planned <date>] [--planned-note …] [--link …] [--manual]
+ * [--no-title|--no-scheduled|--no-planned|--no-planned-note|--no-link] [--submit]`: a new
+ * post, as a draft or asking for an OK, or an edit of one. With an id, --submit sends
+ * the edit with the Submit in one request, refused whole on a post that is not a draft.
+ * Approve, Skip, Send now and Mark posted are `postOnWord`'s, on a person's word
+ * only.
+ */
+async function post(argv: readonly string[], deps: ClientDeps, out: Out): Promise<number> {
+  const [sub, ...rest] = argv;
+  if (sub === 'approve' || sub === 'skip' || sub === 'send' || sub === 'posted') {
+    return postOnWord(sub, rest, deps, out);
+  }
+  if (sub !== 'save') throw new CliError(messages.client.postUsage, 2);
+  const flags = parseFlags(rest, {
+    values: [
+      'rev',
+      'channel',
+      'text',
+      'title',
+      'thread',
+      'poll',
+      'scheduled',
+      'planned',
+      'planned-note',
+      'link',
+    ],
+    switches: [
+      'manual',
+      'submit',
+      'no-title',
+      'no-scheduled',
+      'no-planned',
+      'no-planned-note',
+      'no-link',
+    ],
+  });
+  const [id, ...extra] = flags.positional;
+  const rev = one(flags, 'rev');
+  if (extra.length > 0 || (id !== undefined && (rev === undefined || !/^[1-9]\d*$/.test(rev)))) {
+    throw new CliError(messages.client.postUsage, 2);
+  }
+  const fields: Record<string, unknown> = {};
+  const set = (name: string, key: string) => {
+    const value = one(flags, name);
+    if (value !== undefined) fields[key] = value;
+  };
+  set('channel', 'channel');
+  set('text', 'text');
+  set('title', 'title');
+  set('scheduled', 'scheduledAt');
+  set('planned', 'plannedAt');
+  set('planned-note', 'plannedNote');
+  set('link', 'link');
+  if (flags.values.has('thread')) fields.thread = flags.values.get('thread');
+  if (flags.values.has('poll')) fields.poll = flags.values.get('poll');
+  if (flags.switches.has('manual')) fields.manual = true;
+  // Clear what PATCH can clear.
+  const clears = [
+    ['no-title', 'title'],
+    ['no-scheduled', 'scheduledAt'],
+    ['no-planned', 'plannedAt'],
+    ['no-planned-note', 'plannedNote'],
+    ['no-link', 'link'],
+  ] as const;
+  for (const [flag, key] of clears) {
+    if (!flags.switches.has(flag)) continue;
+    if (id === undefined || fields[key] !== undefined) {
+      throw new CliError(messages.client.postUsage, 2);
+    }
+    fields[key] = null;
+  }
+  const submit = flags.switches.has('submit');
+  const { api, config } = await connect(deps);
+  type Answer = { post: { id: string; status: string; rev: number } };
+  let answer: Answer;
+  if (id === undefined) {
+    if (fields.channel === undefined || fields.text === undefined) {
+      throw new CliError(messages.client.postUsage, 2);
+    }
+    answer = await api.post<Answer>(`${proj(config)}/posts`, {
+      ...fields,
+      ...(submit ? { status: 'needs_ok' } : {}),
+    });
+  } else if (submit) {
+    // The edit and the Submit in one request, so a post that is not a draft is refused
+    // before anything is saved.
+    const edit = Object.keys(fields).length > 0 ? { rev: Number(rev), ...fields } : {};
+    answer = await api.post<Answer>(`/posts/${seg(id)}/submit`, edit);
+  } else {
+    answer =
+      Object.keys(fields).length > 0
+        ? await api.patch<Answer>(`/posts/${seg(id)}`, { rev: Number(rev), ...fields })
+        : await api
+            .get<{ items: Answer[] }>(`${proj(config)}/posts?post=${seg(id)}`)
+            .then((list) => {
+              const first = list.items[0];
+              if (!first) throw new CliError(messages.client.postUsage, 2);
+              return first;
+            });
+  }
+  out(messages.client.postSaved(answer.post.id, answer.post.status, answer.post.rev));
+  return 0;
+}
+
+// --- Releases and the Inbox -------------------------------------------------------
+
+interface ListedRelease {
+  id: string;
+  version: string;
+  status: string;
+  rev: number;
+  title: unknown;
+  releasedOn: string | null;
+  publishedAt: string | null;
+  changedSincePublished: boolean;
+  components?: { name: string; version: string }[];
+  stores?: {
+    store: string;
+    component: string | null;
+    status: string;
+    rolloutPercent: number | null;
+  }[];
+  items: { kind: string; title: unknown }[];
+  changelog: unknown;
+}
+
 // --- Gates ---------------------------------------------------------------------------------
 
 /** `turnkeel gate check <key> --pass | --fail --evidence <text>`. */

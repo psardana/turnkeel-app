@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AssetNote, AssetVariant, AssetView as AssetViewData, Ref } from '@turnkeel/protocol';
 import { CheckIcon, EllipsisIcon, TriangleAlertIcon, TypeIcon, VideoIcon } from 'lucide-react';
+import { useCallback, useId, useRef, useState, type ReactNode, type Ref as ReactRef } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { HolderMark } from '@/components/holder-mark';
@@ -200,6 +201,10 @@ export function AssetView({
   const current = shown ?? view;
   const standing = standingOf(current);
   const pressed = pressedDecision(standing);
+  // A press while the one before is on its way is not lost: the writes go one after the
+  // other, in the order of the presses, and the page shows the last press at once.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inFlight = useRef(0);
   const decide = useMutation({
     mutationFn: (next: 'approved' | 'changes' | null) => {
       // The decision names the versions the person saw, taken at the press.

@@ -790,6 +790,39 @@ export async function markReviewSeen(
 }
 
 /**
+ * An edit and Submit in one transaction: the post is read locked
+ * first, and one that is not a draft is refused with 409 before anything is written. Then
+ * the ordinary edit, with its `rev`, and the ordinary Submit, each with
+ * its own check and event. `POST /posts/:id/submit` with an edit, and `save_post` with
+ * `post` and `submit`.
+ */
+export async function submitPost(
+  ctx: ServiceContext,
+  idParam: string,
+  input: SubmitPostRequest = {},
+): Promise<PostAnswer> {
+  const { rev, ...fields } = input;
+  const changes = Object.fromEntries(
+    Object.entries(fields).filter((entry) => entry[1] !== undefined),
+  );
+  const { workspace, post: opened } = await openPost(ctx, idParam, 'post.write');
+  return keptTransaction(ctx, workspace.id, async (tx) => {
+    const repos = reposOf(tx, workspace.id);
+    await repos.workspace.lock();
+    const current = await repos.posts.getForUpdate(opened.id);
+    if (!current) throw notFound();
+    if (current.status !== 'draft') {
+      throw new HttpError('conflict', messages.posts.submitNotDraft(current.status));
+    }
+    const inner = inTransaction(ctx, tx);
+    if (Object.keys(changes).length > 0) {
+      await updatePost(inner, opened.id, { rev: rev ?? 0, ...changes });
+    }
+    return movePost(inner, opened.id, 'submit');
+  });
+}
+
+/**
  * The MCP tool `save_post`: a new post, as a draft or asking for an OK,
  * or an edit of a post by its id and `rev`, then Submit when asked, in one transaction
  * (`submitPost`). Each step is the ordinary write with its own check and event; nothing

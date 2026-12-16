@@ -369,6 +369,8 @@ export const savePostInputSchema = z
   )
   .refine(notBoth, 'A post has a thread or a poll, not both.');
 
+export type SavePostInput = z.infer<typeof savePostInputSchema>;
+
 /**
  * `POST /posts/:id/approve` (and Try again on a failed post). `rev` is the revision the
  * person read, and is required: an approval covers the content it

@@ -468,6 +468,102 @@ describe('Edit (R22, R51)', () => {
   });
 });
 
+describe('the save rule on a post (R51)', () => {
+  it('Accept of Draft in… refused because the post changed shows both texts in its field; Keep mine saves on the new rev', async () => {
+    const user = userEvent.setup();
+    const changed = postView({ status: 'needs_ok', rev: 5, text: 'Their new text.' });
+    const sent = show(postView({ status: 'needs_ok', rev: 4 }), { assistant: true, changed });
+    await user.click(await screen.findByRole('button', { name: /Draft in… for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'German' }));
+    await user.click(await screen.findByRole('button', { name: "Replace the post's text" }));
+    const conflict = await screen.findByRole('region', {
+      name: 'Someone else changed the text of this post. Nothing was overwritten.',
+    });
+    expect(within(conflict).getByText('Their new text.')).toBeInTheDocument();
+    expect(within(conflict).getByText('Öffne eine Notiz.')).toBeInTheDocument();
+    // The suggestion stays, with the server's sentence.
+    expect(screen.getByRole('alert')).toHaveTextContent('The post changed.');
+    await user.click(within(conflict).getByRole('button', { name: 'Keep mine' }));
+    await waitFor(() => expect(sent.filter((one) => one.method === 'PATCH')).toHaveLength(2));
+    expect(sent.filter((one) => one.method === 'PATCH')[1]?.body).toEqual({
+      rev: 5,
+      text: 'Öffne eine Notiz.',
+      draft: CALL,
+    });
+  });
+});
+
+function showForm(view: PostView | null) {
+  const me = meWith('member');
+  mockApi(
+    (_method, path) =>
+      path.endsWith('/people') ? people : { groups: [], items: [], seenAt: null },
+    (impl) => vi.spyOn(globalThis, 'fetch').mockImplementation(impl),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <SessionContext value={{ me, server: {} } as Session}>
+        <WorkspaceContext
+          value={{ entry: me.workspaces[0]!, slug: 'acme', abilities: abilitiesIn(me, WORKSPACE) }}
+        >
+          <PostFormDialog
+            open
+            onOpenChange={() => undefined}
+            project={{ key: 'APP' }}
+            view={view}
+            channels={['X']}
+            mayUpload={false}
+            mayReadAssets={false}
+          />
+        </WorkspaceContext>
+      </SessionContext>
+    </QueryClientProvider>,
+  );
+}
+
+describe('the post form keeps what was typed on the device', () => {
+  it('until it is saved or discarded, and brings it back when the form opens again', async () => {
+    const user = userEvent.setup();
+    const view = postView({ status: 'draft', text: 'Before' });
+    showForm(view);
+    const text = await screen.findByRole('textbox', { name: 'Text' });
+    await user.clear(text);
+    await user.type(text, 'Typed, not saved');
+    cleanup();
+
+    showForm(view);
+    expect(await screen.findByRole('textbox', { name: 'Text' })).toHaveValue('Typed, not saved');
+    expect(
+      screen.getByText(
+        'What you typed before is kept on this device and shown here. It is not saved yet.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Discard my changes' }));
+    expect(screen.getByRole('textbox', { name: 'Text' })).toHaveValue('Before');
+    cleanup();
+
+    showForm(view);
+    expect(await screen.findByRole('textbox', { name: 'Text' })).toHaveValue('Before');
+    expect(screen.queryByRole('button', { name: 'Discard my changes' })).toBeNull();
+  });
+
+  it('a kept edit typed on an older rev of the post shows both texts at once', async () => {
+    const user = userEvent.setup();
+    showForm(postView({ status: 'draft', text: 'Before', rev: 3 }));
+    const text = await screen.findByRole('textbox', { name: 'Text' });
+    await user.type(text, ' and more');
+    cleanup();
+    showForm(postView({ status: 'draft', text: 'Changed elsewhere', rev: 4 }));
+    expect(
+      await screen.findByText(
+        'Someone else changed this post while you edited it. Nothing was overwritten.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Text' })).toHaveValue('Before and more');
+  });
+});
+
 describe('how a sent post did', () => {
   const sentAt = '2026-11-10T09:00:00.000Z';
   const figure = (

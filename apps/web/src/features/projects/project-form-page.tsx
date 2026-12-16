@@ -22,6 +22,7 @@ import { api, errorMessage, isNotFound, seg } from '@/lib/api';
 import { formatDateTime } from '@/lib/dates';
 import { fieldErrors, refusal } from '@/lib/form-errors';
 import { canArchiveProject, canUpdateProject } from '@/lib/permissions';
+import { planQuery } from '@/lib/planning';
 import { keys, projectQuery } from '@/lib/queries';
 import { keyFrom, slugFrom } from '@/lib/slug';
 import { messages } from '@/messages';

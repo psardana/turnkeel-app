@@ -13,6 +13,7 @@ import {
   type UpdatePostRequest,
 } from '@turnkeel/protocol';
 import { XIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Field, FormError } from '@/components/form';
 import { Button } from '@/components/ui/button';
@@ -27,6 +28,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { useSession, useWorkspace } from '@/features/session/session';
 import { errorMessage } from '@/lib/api';
 import { newIdempotencyKey, peopleQuery } from '@/lib/cards';
 import { namesOf } from '@/lib/holders';
@@ -41,6 +43,13 @@ import {
   uploadFile,
 } from '@/lib/review';
 import { languageName } from '@/lib/review-model';
+import {
+  clearDraftAt,
+  draftOwner,
+  loadDraftAt,
+  storeDraftAt,
+  type DraftOwner,
+} from '@/lib/save-rule';
 import { messages } from '@/messages';
 
 const m = messages.review;
@@ -130,6 +139,24 @@ function valuesOf(view: PostView | null): Values {
 /** What the form's draft is kept for on the device: an edit of one post, or a new post of a project. */
 export const postFormTarget = (project: string, view: PostView | null) =>
   view === null ? `post-new.${project.toLowerCase()}` : `post.${view.post.id.toLowerCase()}`;
+
+/** The values kept on the device for the form, with the `rev` they were typed on, or null. */
+function keptValues(
+  owner: DraftOwner,
+  target: string,
+  view: PostView | null,
+): { values: Values; rev: number } | null {
+  const draft = loadDraftAt(owner, target);
+  if (draft === null) return null;
+  try {
+    const values = JSON.parse(draft.text) as Values;
+    if (typeof values !== 'object' || typeof values.text !== 'string') return null;
+    if (draft.text === JSON.stringify(valuesOf(view))) return null;
+    return { values: { ...valuesOf(view), ...values }, rev: draft.rev };
+  } catch {
+    return null;
+  }
+}
 
 const orNull = (value: string) => (value.trim() === '' ? null : value.trim());
 
@@ -248,7 +275,33 @@ function PostForm({
   onDone: () => void;
 }) {
   const workspace = useWorkspace();
+  const { me } = useSession();
   const queryClient = useQueryClient();
+  // What was typed is kept on the device, for this person and this tab, until it is saved
+  // or discarded, and comes back when the form opens again (the save rule).
+  const [owner] = useState(() => draftOwner(me.user.id));
+  const target = postFormTarget(project.key, view);
+  const [kept] = useState(() => keptValues(owner, target, view));
+  const [values, setValues] = useState<Values>(() => kept?.values ?? valuesOf(view));
+  const [rev, setRev] = useState(kept?.rev ?? view?.post.rev ?? 0);
+  // A kept edit made on an earlier revision of the post shows both texts at once.
+  const [theirs, setTheirs] = useState<PostView | null>(() =>
+    kept !== null && view !== null && kept.rev !== view.post.rev ? view : null,
+  );
+  const [restored, setRestored] = useState(kept !== null);
+  const base = JSON.stringify(valuesOf(view));
+  useEffect(() => {
+    const text = JSON.stringify(values);
+    if (text === base) clearDraftAt(owner, target);
+    else storeDraftAt(owner, target, { text, base, rev });
+  }, [values, base, rev, owner, target]);
+  const discard = () => {
+    clearDraftAt(owner, target);
+    setValues(valuesOf(view));
+    setRev(view?.post.rev ?? 0);
+    setTheirs(null);
+    setRestored(false);
+  };
   const [pending, setPending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
