@@ -17,6 +17,7 @@ import { checkInstallOf, installForGate } from './connectors.js';
 import { requirePerson, type ServiceContext } from './context.js';
 import { loadDirectory } from './directory.js';
 import { openRowsOf } from './listings.js';
+import { PUBLISHER_CONNECTOR } from './posts.js';
 
 /*
  * `GET /workspaces/:ws/projects/:p/launch`: Launch's Overview and By

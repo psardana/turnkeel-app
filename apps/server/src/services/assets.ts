@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { changedSinceDecision, principalRef, type Denied } from '@turnkeel/core';
 import {
   toAsset,
   toAssetDecision,
@@ -29,7 +30,10 @@ import type {
   ReviewStatus,
   UpdateAssetGroupRequest,
 } from '@turnkeel/protocol';
+import { HttpError, assertAllowed, notFound } from '../http/errors.js';
 import { messages } from '../messages.js';
+import { authorize, openProject, openWorkspace, recordDenied, reposOf } from './access.js';
+import { assertDraftUsable } from './assistant.js';
 import {
   appendEvent,
   inTransaction,

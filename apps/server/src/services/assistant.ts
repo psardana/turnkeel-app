@@ -66,6 +66,11 @@ import {
 } from '../assistant/limits.js';
 import { instructionOf } from '../assistant/prompts.js';
 import {
+  sourceVariantOf,
+  translateAssetInput,
+  translatePostInput,
+} from '../assistant/translate.js';
+import {
   ProviderRefusedError,
   providerFor,
   type AssistantProvider,
@@ -896,6 +901,83 @@ async function assetSubject(
           sourceText: source?.text ?? '',
         }),
       );
+    },
+  };
+}
+
+/**
+ * A post, for Draft in…: one the caller may not read is the one 404. It
+ * fits when it can be edited and has no thread and no poll. What is sent is its text and
+ * the tag asked for, and nothing else of it.
+ */
+async function postSubject(
+  ctx: ServiceContext,
+  workspaceId: string,
+  idParam: string,
+  locale: string | undefined,
+): Promise<DraftSubject> {
+  const { principal } = ctx.caller;
+  const postId = idOr404(idParam);
+  const found = await findItemPlace(ctx.db, 'post', postId);
+  if (!found || found.projectId === null || found.workspaceId !== workspaceId.toLowerCase()) {
+    throw notFound();
+  }
+  const place = { workspaceId: found.workspaceId, projectId: found.projectId };
+  if (!canReach(principal, place).allowed) throw notFound();
+  if (!can(principal, 'post.read', place).allowed) throw notFound();
+  const repos = reposOf(ctx.db, workspaceId);
+  const [post, project] = await Promise.all([
+    repos.posts.get(postId),
+    repos.projects.get(place.projectId),
+  ]);
+  if (!post || !project) throw notFound();
+  return {
+    id: post.id,
+    place,
+    project,
+    // A post has no key; its event names no key.
+    key: '',
+    archived: false,
+    fits: postEditable(post.status) && post.thread === null && post.poll === null,
+    text() {
+      return Promise.resolve(translatePostInput({ targetLocale: locale ?? '', text: post.text }));
+    },
+  };
+}
+
+/**
+ * A project, for Ask in Posts: one the caller may not read posts of
+ * is the one 404. What is sent is what the person typed, the channels the project's
+ * posts used and today's date: no post, no name and nothing else of the project.
+ */
+async function projectSubject(
+  ctx: ServiceContext,
+  workspaceId: string,
+  idParam: string,
+  request: string | undefined,
+): Promise<DraftSubject> {
+  const { principal } = ctx.caller;
+  const projectId = idOr404(idParam);
+  const repos = reposOf(ctx.db, workspaceId);
+  const project = await repos.projects.get(projectId);
+  if (!project) throw notFound();
+  const place = { workspaceId: project.workspaceId, projectId: project.id };
+  if (!canReach(principal, place).allowed) throw notFound();
+  if (!can(principal, 'post.read', place).allowed) throw notFound();
+  return {
+    id: project.id,
+    place,
+    project,
+    key: project.key,
+    archived: project.archivedAt !== null,
+    fits: request !== undefined,
+    async text() {
+      const channels = await repos.posts.channels([project.id]);
+      return askPostsInput({
+        request: request ?? '',
+        channels,
+        today: new Date().toISOString().slice(0, 10),
+      });
     },
   };
 }
