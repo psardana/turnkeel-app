@@ -8,6 +8,7 @@ import type { FileStorage } from '../files/storage.js';
 import type { ConnectorRuntime } from '../connectors/runtime.js';
 import { runDueInstalls } from '../services/connectors.js';
 import { makeRecurringCards } from '../services/recurrence.js';
+import { publishDuePosts } from '../services/publishing.js';
 import type { JobRunner } from './runner.js';
 
 /** Removes the idempotency records that are older than their 24 hours. */
@@ -30,6 +31,12 @@ export const MAKE_RECURRING_CARDS = 'recurrence.make-cards';
 
 /** Hands the approved posts that are due to the project's outbound webhook. */
 export const PUBLISH_POSTS = 'posts.publish';
+
+/**
+ * Makes the runs of routines when their slot begins or their event is written, and marks the
+ * late ones missed.
+ */
+export const RUN_ROUTINES = 'routines.run';
 
 /** Every fifteen minutes. */
 const EVERY_FIFTEEN_MINUTES = '*/15 * * * *';

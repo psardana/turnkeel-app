@@ -556,4 +556,100 @@ export const messages = {
     epicNotProposed: 'Only a proposed epic is accepted or dropped. Change its state instead.',
     epicNeverProposed: 'An epic does not go back to proposed.',
   },
+
+  posts: {
+    postedUrlNotPosted:
+      'Only a posted post has a link on the network. Mark it posted first, with the link.',
+    move: (status: string, move: string) =>
+      `This post ${
+        (
+          {
+            draft: 'is a draft',
+            needs_ok: 'already waits for approval',
+            approved: 'is approved',
+            sending: 'is being sent',
+            posted: 'is posted',
+            failed: 'failed to send',
+            skipped: 'was skipped',
+          } as Record<string, string>
+        )[status] ?? `is ${status.replace('_', ' ')}`
+      }, so it cannot be ${
+        (
+          {
+            submit: 'submitted',
+            approve: 'approved',
+            unapprove: 'unapproved',
+            skip: 'skipped',
+            restore: 'brought back',
+            posted: 'marked posted',
+            unpost: 'unmarked as posted',
+          } as Record<string, string>
+        )[move] ?? move
+      }.`,
+    sendNowNotApproved: (status: string) =>
+      `Only an approved post is sent now, and this one is ${status}. A person approves it first.`,
+    sendNowWordApproval:
+      "An agent sends now only a post a person approved themselves. This one was approved by an agent on someone's word: it goes out at its time, or a person approves it or sends it.",
+    sendNowByHand:
+      'This post is sent by hand, or the project has no outbound webhook: mark it posted once it is out.',
+    sendNowNoJob:
+      'This server has no file storage for the publishing job, so it sends nothing now.',
+    sentByWebhook:
+      'The outbound webhook sends this post when it is due, so a person does not mark it posted. Make it manual first.',
+    notEditable: 'A post that is being sent or is posted cannot be edited.',
+    unpostNotAllowed:
+      'Only the person who marked a post posted can undo it, within ten minutes, and never a post the webhook sent.',
+    revMismatch:
+      'This post was changed since you read it. Nothing was written; here is what it is now.',
+    assetOfOtherProject: 'The asset a post goes with is one of its own project.',
+    threadAndPoll: 'A post has a thread or a poll, not both.',
+    draftNeedsText: "A text from the assistant replaces the post's text: send the text with draft.",
+    draftNeedsSinglePost: 'Draft in… is for a post with no thread and no poll.',
+    publisherNeedsProject: 'The outbound webhook belongs to a project. Choose one.',
+    // Marketing's suggestions and Ask.
+    suggestionGone: 'This suggestion no longer applies. Read the list again.',
+    analyticsSpan: (days: number) =>
+      `Choose a span of 1 to ${days} days, the first day before the last.`,
+    suggestionOpensPost: 'This suggestion is about a post in the queue already: open it.',
+    draftsByAgent: 'Only the person who asked the assistant saves its drafts.',
+    /** The channel of a draft when the project's posts used none yet. */
+    firstChannel: 'Social',
+    starter: {
+      release: (version: string, title: string | null) =>
+        title === null || title.trim() === ''
+          ? `Version ${version} is out.`
+          : `Version ${version} is out: ${title.trim()}.`,
+      build: (title: string, version: string | null) =>
+        version === null
+          ? `A new test build is ready: ${title}.`
+          : `A new test build is ready: ${title} (${version}).`,
+      quiet: (project: string) => `News from ${project}.`,
+    },
+    starterTitle: {
+      release: (version: string) => `Release ${version}`,
+      build: (key: string) => `Build ${key}`,
+      quiet: (channel: string) => `Next ${channel} post`,
+    },
+    onePublisher: 'This project has an outbound webhook already. Change or remove that one.',
+    // The reasons a send failed, in Turnkeel's words: never the receiver's.
+    sendFailed: 'The webhook could not be reached.',
+    stuckSending:
+      'Turnkeel stopped before the webhook answered. Check the scheduler, then try again.',
+    approverGone:
+      'The person who approved this post can no longer approve posts in this project. Approve it again to send it.',
+    publisherUnreadable:
+      'The outbound webhook could not be read: its secrets need to be set again.',
+    publisherGone: 'The outbound webhook was removed or disabled before the post was sent.',
+    // What was approved is sent whole, or not at all.
+    fileMissing:
+      'A file of this post is missing or not ready, so nothing was sent. Change its files, then approve it again.',
+    noFileStorage:
+      'This post has files, and this server has no file storage to send them from, so nothing was sent.',
+    // Submit is checked before anything is saved.
+    submitNotDraft: (status: string) =>
+      `Only a draft can be submitted, and this post is ${status.replace('_', ' ')}. Nothing was saved: save it without submit.`,
+    tooMany: (max: number) =>
+      `A project holds at most ${max.toLocaleString('en')} posts. Skip or remove old ones first.`,
+    badCursor: 'after is not the nextAfter of a page of posts.',
+  },
 } as const;

@@ -12,6 +12,7 @@ import {
   type JsonValue,
 } from '@turnkeel/connector-sdk';
 import manual from '@turnkeel/connector-manual';
+import webhookPublisher from '@turnkeel/connector-webhook-publisher';
 import type { ConnectorInfo } from '@turnkeel/protocol';
 import {
   AddressRefusedError,

@@ -34,6 +34,24 @@ const translateAsset = [
   'Say only what the source says. Do not add to it.',
 ].join('\n');
 
+const translatePost = [
+  'You help a person write a social media post in another language.',
+  'The data below is the post: the language tag to write in, and the text of the post.',
+  'Write the post in that language. Keep its meaning, its tone, its hashtags, its mentions and its length as close as the language allows, and keep line breaks where it has them.',
+  'Keep product names, numbers, hashtags, mentions and web addresses as they are.',
+  'Write only the post in the new language: no explanation, no quotation marks around it, no Markdown.',
+  'Say only what the post says. Do not add to it.',
+].join('\n');
+
+const draftCard = [
+  'You help a person turn one piece of feedback from outside into a card on a work board.',
+  'The data below is the feedback: where it came from (mail, a store review or a hand entry), its rating when it is a review, its subject and its text.',
+  'Write a card for the work it asks for. The first line is the title: at most 120 characters, one line, saying what should be done or looked at.',
+  'Then an empty line. Then the body: two to five short sentences that say what the sender reports and what would show it is fixed.',
+  'Write plain text. No Markdown, no links, no names of people, no email addresses.',
+  'Say only what the feedback says. If it does not say something, do not guess it.',
+].join('\n');
+
 const instructions: Partial<Record<AssistantFeature, string>> = {
   draft_posts: draftPosts,
   draft_card: draftCard,
