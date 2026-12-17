@@ -1,0 +1,29 @@
+{
+  "total_count": 2,
+  "check_runs": [
+    {
+      "id": 4005,
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "build",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-12T09:01:00Z",
+      "completed_at": "2026-11-12T09:05:00Z",
+      "app": {
+        "slug": "github-actions"
+      }
+    },
+    {
+      "id": 4004,
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "test",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-11-12T09:01:00Z",
+      "completed_at": "2026-11-12T09:05:00Z",
+      "app": {
+        "slug": "github-actions"
+      }
+    }
+  ]
+}

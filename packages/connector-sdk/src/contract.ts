@@ -20,6 +20,24 @@ export const FETCH_TIMEOUT_MS = 30_000;
 /** The most bytes one connection of `ctx.connect` reads before the server closes it. */
 export const CONNECTION_MAX_BYTES = 25 * 1024 * 1024;
 
+/** How long one connection of `ctx.connect` may stay open, unless the server says otherwise. */
+export const CONNECTION_TIMEOUT_MS = 120_000;
+
+/**
+ * A TLS connection that `ctx.connect` opened, for a connector whose vendor speaks
+ * a protocol other than HTTP, such as IMAP. What arrives is read from `data`, which ends
+ * when the other side closes the connection, when the server stops it (its time or its
+ * byte limit) or when `close()` is called.
+ */
+export interface ConnectorSocket {
+  /** Sends bytes or text (UTF-8). Rejects once the connection is closed. */
+  write(data: string | Uint8Array): Promise<void>;
+  /** The bytes as they arrive. */
+  readonly data: AsyncIterable<Uint8Array>;
+  /** Closes the connection. Safe to call more than once. */
+  close(): void;
+}
+
 /** What a connector is given on each run. */
 export interface ConnectorContext<Settings, Secrets> {
   /** The install's settings, checked against the connector's schema. */

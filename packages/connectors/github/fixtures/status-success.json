@@ -1,0 +1,21 @@
+{
+  "state": "success",
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "total_count": 1,
+  "statuses": [
+    {
+      "id": 1,
+      "state": "success",
+      "context": "ci/legacy",
+      "description": "Legacy CI",
+      "target_url": "https://ci.example.com/1",
+      "created_at": "2026-11-12T09:00:00Z",
+      "updated_at": "2026-11-12T09:00:00Z"
+    }
+  ],
+  "repository": {
+    "full_name": "octo-org/app"
+  },
+  "commit_url": "https://api.github.com/repos/octo-org/app/commits/x",
+  "url": "https://api.github.com/repos/octo-org/app/commits/x/status"
+}
