@@ -1,0 +1,40 @@
+Date: Fri, 06 Nov 2026 10:30:00 -0500
+From: Mira Holt <mira@example.com>
+To: feedback@example.org
+Subject: Crash log attached
+Message-ID: <mixed-0004@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-boundary"
+
+--mixed-boundary
+Content-Type: text/plain; charset=utf-8; name="notes.txt"
+Content-Disposition: attachment; filename="notes.txt"
+Content-Transfer-Encoding: base64
+
+QVRUQUNIRUQgTk9URVMgdGhhdCBtdXN0IG5ldmVyIGJlIGZldGNoZWQK
+
+--mixed-boundary
+Content-Type: multipart/alternative; boundary="inner-boundary"
+
+--inner-boundary
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+The app crashes when I open a PDF. The log is attached.
+--inner-boundary
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+<p>The app crashes when I open a PDF. The log is attached.</p>
+--inner-boundary--
+
+--mixed-boundary
+Content-Type: application/pdf; name="crash.pdf"
+Content-Disposition: attachment; filename="crash.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQgQVRUQUNITUVOVEJZVEVTIG5vdCBhIHJlYWwgcGRmCiVQREYtMS40IEFUVEFDSE1F
+TlRCWVRFUyBub3QgYSByZWFsIHBkZgolUERGLTEuNCBBVFRBQ0hNRU5UQllURVMgbm90IGEgcmVh
+bCBwZGYKJVBERi0xLjQgQVRUQUNITUVOVEJZVEVTIG5vdCBhIHJlYWwgcGRmCg==
+
+--mixed-boundary--

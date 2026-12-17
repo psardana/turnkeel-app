@@ -1,0 +1,20 @@
+Date: Wed, 11 Nov 2026 08:00:00 +0000
+From: "Reader App News" <news@example.net>
+To: feedback@example.org
+Subject: Our November update
+Message-ID: <html-0002@mail.example.net>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html><head><title>Newsletter title</title>
+<style>p { color: red; }</style></head>
+<body><script type="text/javascript">alert("tracking");</script>
+<!-- a comment that is not text -->
+<p>Hello&nbsp;there &amp; welcome!</p>
+<div>Read the <a href="https://tracker.example.net/click?id=LINKSECRET" title="a > b">release notes</a> now.<br>Line two</div>
+<img src="https://tracker.example.net/pixel.gif?u=PIXELSECRET" alt="Company logo" width="1" height="1">
+<p>Caf&eacute; &#8212; &#x263A; &bogus;</p>
+<table><tr><td>Cell one</td><td>Cell two</td></tr></table>
+</body></html>

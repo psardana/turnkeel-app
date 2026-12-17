@@ -1,0 +1,28 @@
+{
+  "name": "@turnkeel/connector-email-imap",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The IMAP connector of Turnkeel: mail from one mailbox, read only, for the Inbox.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@turnkeel/connector-sdk": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
