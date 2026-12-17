@@ -1,0 +1,59 @@
+{
+  "data": [
+    {
+      "type": "customerReviews",
+      "id": "00000041-aaaa-4bbb-8ccc-000000000001",
+      "attributes": {
+        "rating": 2,
+        "title": "Share sheet closes",
+        "body": "Every time I rotate the phone the share sheet closes.\r\nPlease fix.",
+        "reviewerNickname": "dana_r",
+        "createdDate": "2026-11-11T08:12:44-07:00",
+        "territory": "USA"
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/customerReviews/00000041-aaaa-4bbb-8ccc-000000000001"
+      }
+    },
+    {
+      "type": "customerReviews",
+      "id": "00000041-aaaa-4bbb-8ccc-000000000002",
+      "attributes": {
+        "rating": 5,
+        "title": "",
+        "body": "Love the offline mode.",
+        "reviewerNickname": "Kenji",
+        "createdDate": "2026-11-10T21:03:10-07:00",
+        "territory": "JPN"
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/customerReviews/00000041-aaaa-4bbb-8ccc-000000000002"
+      }
+    },
+    {
+      "type": "customerReviews",
+      "id": "00000041-aaaa-4bbb-8ccc-000000000003",
+      "attributes": {
+        "rating": 4,
+        "title": "Nice\u0007 app",
+        "body": null,
+        "reviewerNickname": "\u001bmira",
+        "createdDate": "2026-11-09T10:00:00-07:00",
+        "territory": "DEU"
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/customerReviews/00000041-aaaa-4bbb-8ccc-000000000003"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/apps/1234567890/customerReviews?sort=-createdDate&limit=50",
+    "next": "https://evil.example.com/v1/apps/1234567890/customerReviews?cursor=x"
+  },
+  "meta": {
+    "paging": {
+      "total": 5,
+      "limit": 50
+    }
+  }
+}

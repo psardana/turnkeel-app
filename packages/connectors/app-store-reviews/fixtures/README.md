@@ -1,0 +1,10 @@
+# Fixtures
+
+Responses in the shape of Apple's App Store Connect API reference, written by hand for the tests; none was recorded from a live account. The ids, nicknames, texts and dates are invented for the tests.
+
+| File                          | Stands for                                                                                                                                          | The test expects                                                                                                                     |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `reviews-page1.json`          | `GET /v1/apps/{id}/customerReviews`, page 1: three reviews, one without a title, one without a body and with control characters, and a `links.next` | Three items; title and body joined by a blank line; the control characters taken out; the cursor at the first review's `createdDate` |
+| `reviews-page2.json`          | Page 2: two older reviews and no `links.next`                                                                                                       | Two more items, and no third request                                                                                                 |
+| `reviews-next-elsewhere.json` | Page 1 with a `links.next` on another host                                                                                                          | The run does not follow it                                                                                                           |
+| `error-401.json`              | A refused token                                                                                                                                     | The run stops with "App Store Connect answered with HTTP 401." and none of this body                                                 |

@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "type": "customerReviews",
+      "id": "00000041-aaaa-4bbb-8ccc-000000000004",
+      "attributes": {
+        "rating": 1,
+        "title": "Crashes",
+        "body": "Crashes on launch since 2.1.",
+        "reviewerNickname": "anon-77",
+        "createdDate": "2026-11-01T12:00:00Z",
+        "territory": "GBR"
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/customerReviews/00000041-aaaa-4bbb-8ccc-000000000004"
+      }
+    },
+    {
+      "type": "customerReviews",
+      "id": "00000041-aaaa-4bbb-8ccc-000000000005",
+      "attributes": {
+        "rating": 3,
+        "title": "Okay",
+        "body": "Okay.",
+        "reviewerNickname": "pat",
+        "createdDate": "2026-10-30T12:00:00Z",
+        "territory": "USA"
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/customerReviews/00000041-aaaa-4bbb-8ccc-000000000005"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/apps/1234567890/customerReviews?sort=-createdDate&limit=50&cursor=Mw.ODAwMDA"
+  },
+  "meta": {
+    "paging": {
+      "total": 5,
+      "limit": 50
+    }
+  }
+}
